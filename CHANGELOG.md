@@ -38,6 +38,16 @@
 > 还没出包的改动记在这里（分类用 `Added` / `Changed` / `Fixed` / `Removed`）。
 > 出包时整节收成 `## [x.y.z] - YYYY-MM-DD`，并同时升四处版本号 —— 口径见 `AGENTS.md` §8。
 
+### Fixed
+
+- **同步服务被一条静默连接整条卡死**：TLS 握手原来写在 `get_request` 里，而它跑在
+  `serve_forever` 的 accept 循环上 —— 一个连上却不发 ClientHello 的客户端会让进程
+  再也 accept 不了新连接。2026-12-06 发现服务已经这样卡了 7 天：端口还在 `LISTEN`、
+  进程还在，但所有请求都超时，`systemctl restart` 也要等 90 秒被 SIGKILL。现在握手
+  放到工作线程，并新增 `GL_TLS_HANDSHAKE_TIMEOUT`（默认 10 秒）与
+  `GL_REQUEST_TIMEOUT`（默认 300 秒）。**与旧行为的差别**：这样的连接最多占住一个
+  工作线程，超时后由服务端关掉，其它请求照常响应，重启也立即完成。
+
 ## [2.13.0] - 2026-11-28
 
 > 服务器同步从"手点"改成自动：另一台设备改过服务器之后，这边会在服务器有新版本时

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -21,6 +22,10 @@ DEFAULT_TOKEN_FILE = "/etc/guideline-sync/token.sha256"
 DEFAULT_HISTORY = 10
 #: 默认单次上传上限（32 MiB）
 DEFAULT_MAX_BYTES = 32 * 1024 * 1024
+#: 默认 TLS 握手超时（秒）：连上却不发 ClientHello 的客户端不能一直占着工作线程
+DEFAULT_TLS_HANDSHAKE_TIMEOUT = 10.0
+#: 默认请求超时（秒）：握手完成后的 socket 读写超时，必须大于长轮询最长的 50 秒
+DEFAULT_REQUEST_TIMEOUT = 300.0
 
 _HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -42,6 +47,8 @@ class Settings:
     token_sha256: str
     history: int
     max_bytes: int
+    tls_handshake_timeout: float
+    request_timeout: float
     debug_log: bool
 
     @property
@@ -66,6 +73,8 @@ class Settings:
             f"TLS: {tls_line}",
             f"历史保留: {self.history} 条",
             f"请求体上限: {self.max_bytes} 字节",
+            f"TLS 握手超时: {self.tls_handshake_timeout:g} 秒",
+            f"请求超时: {self.request_timeout:g} 秒",
             f"Token SHA-256: {self.token_sha256[:12]}…（只保存摘要）",
             f"日志级别: {'debug' if self.debug_log else 'info'}",
         ]
@@ -105,6 +114,20 @@ class Settings:
         max_bytes = _parse_int(
             source.get("GL_MAX_BYTES", ""), "GL_MAX_BYTES", DEFAULT_MAX_BYTES, minimum=1
         )
+        tls_handshake_timeout = _parse_float(
+            source.get("GL_TLS_HANDSHAKE_TIMEOUT", ""),
+            "GL_TLS_HANDSHAKE_TIMEOUT",
+            DEFAULT_TLS_HANDSHAKE_TIMEOUT,
+            minimum=0.1,
+            maximum=60.0,
+        )
+        request_timeout = _parse_float(
+            source.get("GL_REQUEST_TIMEOUT", ""),
+            "GL_REQUEST_TIMEOUT",
+            DEFAULT_REQUEST_TIMEOUT,
+            minimum=5.0,
+            maximum=3600.0,
+        )
         debug_log = source.get("GL_LOG", "").strip().lower() == "debug"
 
         return cls(
@@ -117,6 +140,8 @@ class Settings:
             token_sha256=token_sha256,
             history=history,
             max_bytes=max_bytes,
+            tls_handshake_timeout=tls_handshake_timeout,
+            request_timeout=request_timeout,
             debug_log=debug_log,
         )
 
@@ -199,6 +224,30 @@ def _parse_int(
         parsed = int(value, 10)
     except ValueError as exc:
         raise ConfigError(f"{name} 必须是整数（收到 {raw!r}）") from exc
+    if minimum is not None and parsed < minimum:
+        raise ConfigError(f"{name} 不能小于 {minimum}（收到 {parsed}）")
+    if maximum is not None and parsed > maximum:
+        raise ConfigError(f"{name} 不能大于 {maximum}（收到 {parsed}）")
+    return parsed
+
+
+def _parse_float(
+    raw: str,
+    name: str,
+    default: float,
+    *,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> float:
+    value = raw.strip()
+    if not value:
+        return default
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise ConfigError(f"{name} 必须是数字（收到 {raw!r}）") from exc
+    if not math.isfinite(parsed):
+        raise ConfigError(f"{name} 必须是有限数字（收到 {raw!r}）")
     if minimum is not None and parsed < minimum:
         raise ConfigError(f"{name} 不能小于 {minimum}（收到 {parsed}）")
     if maximum is not None and parsed > maximum:

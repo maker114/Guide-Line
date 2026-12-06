@@ -40,6 +40,8 @@ python3 server/run.py --check          # 打印绑定地址 / 数据目录 / 是
 | `GL_TOKEN_FILE` | `/etc/guideline-sync/token.sha256` | 只含 64 位十六进制的文件 |
 | `GL_HISTORY` | `10` | 历史保留条数，1~100（含当前版本） |
 | `GL_MAX_BYTES` | `33554432` | 单次 PUT 上限，默认 32 MiB |
+| `GL_TLS_HANDSHAKE_TIMEOUT` | `10` | TLS 握手超时（秒，0.1~60）：连上却不发 ClientHello 的客户端最多占住一个工作线程 |
+| `GL_REQUEST_TIMEOUT` | `300` | 连接建立后的 socket 超时（秒，5~3600）；必须大于长轮询最长的 50 秒 |
 | `GL_LOG` | 空 | `debug` 时逐行打印请求方法 / 路径 / 状态 |
 
 服务端只保存 token 的 SHA-256 摘要，请求时用 `hmac.compare_digest` 比较；token 原文不会落盘。
@@ -82,6 +84,15 @@ history/rev-<n>.json   历史元数据
 ```
 
 写入顺序是 `history/` → `current.gz` → `meta.json`，每步都走“同目录临时文件 + `fsync` + `os.replace`”。写入和版本判定在同一把 `threading.Lock` 里，并发 PUT 只有一个能成功。若进程在 `current.gz` 已替换、`meta.json` 未替换之间崩溃，下次启动会按 `history/rev-<n+1>` 补写元数据；只留下孤儿历史文件时则直接忽略。历史只保留最近 `GL_HISTORY` 条。
+
+## 连接超时与 accept 循环
+
+TLS 握手在**工作线程**里做，不在 `serve_forever` 的 accept 循环上；握手和之后的
+请求各有超时（`GL_TLS_HANDSHAKE_TIMEOUT` / `GL_REQUEST_TIMEOUT`）。这两条是为
+2026-12-06 的事故立的：一条连上却不发 ClientHello 的连接曾把整个服务卡住 7 天 ——
+进程还在、端口也还在 `LISTEN`，但 accept 队列被占满，所有请求都超时，
+`systemctl restart` 也要等 90 秒被 SIGKILL 才能退出。现在这样的连接最多占住
+自己那一个工作线程，超时后由服务端关闭。
 
 ## systemd 部署（Debian/Ubuntu 示例）
 
