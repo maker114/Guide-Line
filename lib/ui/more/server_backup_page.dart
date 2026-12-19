@@ -223,7 +223,7 @@ class _ServerBackupPageState extends State<ServerBackupPage> {
     if (!diff.hasChanges) {
       final force = await confirmAction(
         context,
-        title: '服务器和这台手机是同一份',
+        title: '服务器和${app.thisDevice}是同一份',
         message: '对比下来两边的内容一条不差，已经把拉回的动作省掉了。\n\n'
             '$remoteLine\n$localLine\n'
             '服务器上的最后修改时间：${formatStamp(remote.savedAt)}',
@@ -239,8 +239,8 @@ class _ServerBackupPageState extends State<ServerBackupPage> {
       final choice = await showStoreDiffSheet(
         context,
         diff: diff,
-        title: '用服务器备份覆盖这台手机',
-        baseLabel: '这台手机 · 会被覆盖',
+        title: '用服务器备份覆盖${app.thisDevice}',
+        baseLabel: '${app.thisDevice} · 会被覆盖',
         targetLabel: '服务器 · 会拉下来 · ${formatStamp(remote.savedAt)}',
         confirmLabel: '拉取并覆盖',
         cancelLabel: '取消',
@@ -318,13 +318,13 @@ class _ServerBackupPageState extends State<ServerBackupPage> {
                 _ActionTile(
                   icon: Icons.cloud_upload_outlined,
                   title: '推送到服务器',
-                  subtitle: '用这台手机的数据覆盖服务器上那份，不再问第二次',
+                  subtitle: '用${app.thisDevice}的数据覆盖服务器上那份，不再问第二次',
                   onTap: (_busy || !_enabled) ? null : _push,
                 ),
                 _ActionTile(
                   icon: Icons.cloud_download_outlined,
                   title: '从服务器拉取',
-                  subtitle: '先给你看服务器与这台手机的差别，确认后才覆盖',
+                  subtitle: '先给你看服务器与${app.thisDevice}的差别，确认后才覆盖',
                   onTap: (_busy || !_enabled) ? null : _pull,
                 ),
                 Padding(

@@ -730,4 +730,30 @@ void main() {
       expect(looksOffline(StateError('连不上')), isFalse);
     });
   });
+
+  group('本机称呼跟着端取词', () {
+    test('默认仍是手机端原话，电脑端由调用方传入', () {
+      final local = storeWith(savedAt: t2);
+      final remote = remoteOf(storeWith(savedAt: t1), exportedAt: t1);
+
+      final phone = analyzeSync(
+        local: local,
+        localSavedAt: t2,
+        remote: remote,
+        lastSync: null,
+      );
+      expect(phone.action, SyncAction.noChange);
+      expect(phone.message, startsWith('这台手机上的内容和云端是同一份'));
+
+      final desktop = analyzeSync(
+        local: local,
+        localSavedAt: t2,
+        remote: remote,
+        lastSync: null,
+        localDeviceLabel: '这台电脑',
+      );
+      expect(desktop.action, SyncAction.noChange);
+      expect(desktop.message, startsWith('这台电脑上的内容和云端是同一份'));
+    });
+  });
 }

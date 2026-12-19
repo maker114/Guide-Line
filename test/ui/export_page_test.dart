@@ -11,6 +11,7 @@ import 'package:guideline/core/store/export_codec.dart';
 import 'package:guideline/platform/data_transfer_platform.dart';
 import 'package:guideline/ui/common/store_diff_panel.dart';
 import 'package:guideline/ui/more/export_page.dart';
+import 'package:guideline/ui/more/more_tab.dart';
 
 /// Q13：导入前的确认框不能只列"文件里有什么" —— 用户唯一能用来决策的信息是
 /// **"我会少掉多少"**。所以这里守住三件事：
@@ -45,8 +46,11 @@ void main() {
     }
   });
 
-  Future<AppController> boot(Directory dir) =>
-      AppController.bootstrap(dataDirectoryOverride: dir);
+  Future<AppController> boot(Directory dir, {bool isDesktopOverride = true}) =>
+      AppController.bootstrap(
+        dataDirectoryOverride: dir,
+        isDesktopOverride: isDesktopOverride,
+      );
 
   /// 造一份导出文件：字节与真机导出的完全同构（gzip 的整份数据文件）。
   Future<List<int>> exportBytes(void Function(AppController source) seed) async {
@@ -328,6 +332,8 @@ void main() {
       findsOneWidget,
       reason: '墓碑不能被当成"多出来一条数据"',
     );
+    expect(find.textContaining('现在这台电脑 ·'), findsOneWidget);
+    expect(find.textContaining('它们的正文不会进这台电脑'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, '合并'));
     await tester.pumpAndSettle();
@@ -344,6 +350,23 @@ void main() {
       <String>['id', 'deleted', 'purged_at'],
       reason: '契约 §3.5：骨架只有这三个 key（丢了它下次导入会把删掉的记录复活）',
     );
+  });
+
+  testWidgets('手机端合并导入仍用“这台手机”文案', (tester) async {
+    final app = await boot(currentDir, isDesktopOverride: false);
+    final local = app.ws.createProject(title: '要被删掉的项目');
+    final grave = Tombstone(id: local.id, purgedAt: local.updatedAt + 60000);
+
+    await openImportDialog(
+      tester,
+      app,
+      fileWith(projects: <Entity>[grave]),
+      entry: '合并导入',
+    );
+
+    expect(find.textContaining('现在这台手机 ·'), findsOneWidget);
+    expect(find.textContaining('它们的正文不会进这台手机'), findsOneWidget);
+    expect(find.textContaining('这台电脑'), findsNothing);
   });
 
   testWidgets('两份完全一致：只说一句「已经一致」，一个字节都不写盘', (tester) async {
@@ -401,5 +424,31 @@ void main() {
       findsOneWidget,
       reason: '静默吞掉重复会让"合并后共 N 条"对不上账',
     );
+  });
+
+  testWidgets('「更多」页的导出提示跟着端取词', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final desktop = await boot(currentDir);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: MoreTab(app: desktop))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('还没有导出过；数据只在这台电脑里'), findsOneWidget);
+
+    final phone = await boot(fileDir, isDesktopOverride: false);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MoreTab(key: const ValueKey('phone'), app: phone),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('还没有导出过；数据只在这台手机里'), findsOneWidget);
+    desktop.dispose();
+    phone.dispose();
   });
 }

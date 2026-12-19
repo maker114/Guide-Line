@@ -90,10 +90,15 @@ void main() {
         bytes: ExportCodec.encode(store, exportedAt: store.savedAt),
       );
 
-  Future<AppController> boot(_FakeGateway gateway) => AppController.bootstrap(
+  Future<AppController> boot(
+    _FakeGateway gateway, {
+    bool isDesktopOverride = true,
+  }) =>
+      AppController.bootstrap(
         dataDirectoryOverride: tempDir,
         gitHubGateway: gateway,
         gitHubCredentials: _FakeCredentials('ghp_token'),
+        isDesktopOverride: isDesktopOverride,
       );
 
   Future<AppController> bootWith({
@@ -101,8 +106,9 @@ void main() {
     required StoreFile local,
     required SyncRecord? record,
     bool enabled = true,
+    bool isDesktopOverride = true,
   }) async {
-    final app = await boot(gateway);
+    final app = await boot(gateway, isDesktopOverride: isDesktopOverride);
     await app.saveGitHubBackupConfig(configured.copyWith(enabled: enabled), 'ghp_token');
     if (record != null) app.storage.writeSyncRecord(record);
     expect(app.applyImport(local), isNull, reason: '种一份本机数据');
@@ -794,7 +800,7 @@ void main() {
 
       final request = app.pendingStartupSync;
       expect(request, isNotNull, reason: '对不上就摆面板（需求⑤）');
-      expect(request!.message, contains('云端数据比这台手机新'));
+      expect(request!.message, contains('云端数据比这台电脑新'));
       expect(request.diff.removed, greaterThan(0), reason: '要能把"少掉的那几条"摆出来');
       expect(app.autoSync.phase, AutoSyncPhase.blocked);
       expect(app.autoSync.label, '云端有更新');
@@ -819,8 +825,32 @@ void main() {
       await app.startupSyncCheck();
 
       expect(app.pendingStartupSync, isNotNull);
-      expect(app.pendingStartupSync!.message, contains('云端和这台手机都改过'));
+      expect(app.pendingStartupSync!.message, contains('云端和这台电脑都改过'));
       expect(app.autoSync.label, '两边都改过');
+    });
+
+    test('手机端仍用原来的“这台手机”说法', () async {
+      final gateway = _FakeGateway(
+        remote: remoteOf(storeWith(savedAt: now + 1200000, projects: 3)),
+      );
+      final app = await bootWith(
+        gateway: gateway,
+        local: storeWith(savedAt: now, projects: 1),
+        record: SyncRecord(
+          syncedAt: now + 600000,
+          remoteSha: 'sha-remote',
+          recordCount: 3,
+          commitSha: 'commit-old',
+        ),
+        isDesktopOverride: false,
+      );
+
+      await app.startupSyncCheck();
+
+      expect(
+        app.pendingStartupSync!.message,
+        contains('云端数据比这台手机新'),
+      );
     });
 
     test('点「覆盖云端数据」：推上去，收一个绿色胶囊', () async {

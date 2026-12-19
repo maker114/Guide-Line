@@ -290,7 +290,7 @@ class _GitHubBackupPageState extends State<GitHubBackupPage> {
       // 仍然让人可以执意拉（比如就想要云端那份的记账与时间戳）。
       final force = await confirmAction(
         context,
-        title: '云端和这台手机是同一份',
+        title: '云端和${app.thisDevice}是同一份',
         message: '对比下来两边的内容一条不差，已经把云端那份拉回来的动作省掉了。\n\n'
             '云端：${formatStamp(remote.savedAt)} · $incoming\n'
             '${_remoteCommitText(preview.commit)}\n'
@@ -301,7 +301,7 @@ class _GitHubBackupPageState extends State<GitHubBackupPage> {
       if (!force) {
         setState(() => _busy = false);
         _setResult(
-          '云端和这台手机的内容相同，没有拉回。\n'
+          '云端和${app.thisDevice}的内容相同，没有拉回。\n'
           '${recordCountLine(sideLabel: '云端', store: remote.payload!.store, shortCommit: cloudCommit)}\n'
           '${recordCountLine(sideLabel: '本地', store: local, shortCommit: localCommit)}',
         );
@@ -311,10 +311,10 @@ class _GitHubBackupPageState extends State<GitHubBackupPage> {
       final choice = await showStoreDiffSheet(
         context,
         diff: diff,
-        title: '用远程备份覆盖这台手机',
+        title: '用远程备份覆盖${app.thisDevice}',
         // 标签里**不再带条数**（2026-10-02 用户第 3 条）：条数归开头那两行对照管，
         // 否则同一个数会在同一扇面板里出现两遍。时间留着 —— 那两行里没有它。
-        baseLabel: '这台手机 · 会被覆盖',
+        baseLabel: '${app.thisDevice} · 会被覆盖',
         targetLabel: '云端 · 会拉下来 · ${formatStamp(remote.savedAt)}',
         confirmLabel: '拉取并覆盖',
         cancelLabel: '取消',
@@ -403,7 +403,7 @@ class _GitHubBackupPageState extends State<GitHubBackupPage> {
       app.rememberLocalShaIfMissing();
       setState(() => _busy = false);
       _setResult(
-        '云端和这台手机是同一份，没有要更新的东西。\n'
+        '云端和${app.thisDevice}是同一份，没有要更新的东西。\n'
         '${recordCountLine(sideLabel: '云端', store: remote.payload!.store, shortCommit: cloudCommit)}\n'
         '${recordCountLine(sideLabel: '本地', store: local, shortCommit: localCommit)}\n'
         '云端那份的最后修改时间：${formatStamp(remote.savedAt)}',
@@ -414,8 +414,8 @@ class _GitHubBackupPageState extends State<GitHubBackupPage> {
     await showStoreDiffSheet(
       context,
       diff: diff,
-      title: '云端与这台手机的差别',
-      baseLabel: '这台手机 · 现在这样',
+      title: '云端与${app.thisDevice}的差别',
+      baseLabel: '${app.thisDevice} · 现在这样',
       targetLabel: '云端 · 会拉下来 · ${formatStamp(remote.savedAt)}',
       // 只读的入口**不放确认按钮**：看完就走，要拉请回上一页按「从 GitHub 拉取」。
       // 放一个"知道了"是为了让面板有明确的出口，不是因为这里有危险动作。
@@ -458,7 +458,7 @@ class _GitHubBackupPageState extends State<GitHubBackupPage> {
 
   String _lastSyncText() {
     final record = app.readGitHubSyncRecord();
-    if (record == null) return '这台手机还没和这个仓库同步过。';
+    if (record == null) return '${app.thisDevice}还没和这个仓库同步过。';
     // 只写**提交码**这一个码。理由见 [_commitScreen] 上面那段：
     // 这块屏上原本文案里还带着一个"内容码"（GitHub 的 blob sha），
     // 三个码并列谁也说不清该信哪个 —— 现在全页只有一处说内容指纹。
@@ -631,13 +631,13 @@ class _GitHubBackupPageState extends State<GitHubBackupPage> {
                 _ActionTile(
                   icon: Icons.cloud_upload_outlined,
                   title: '推送到 GitHub',
-                  subtitle: '用这台手机的数据覆盖云端，不再问第二次',
+                  subtitle: '用${app.thisDevice}的数据覆盖云端，不再问第二次',
                   onTap: (_busy || !_enabled) ? null : _push,
                 ),
                 _ActionTile(
                   icon: Icons.cloud_download_outlined,
                   title: '从 GitHub 拉取',
-                  subtitle: '先给你看云端与这台手机的差别，确认后才覆盖',
+                  subtitle: '先给你看云端与${app.thisDevice}的差别，确认后才覆盖',
                   onTap: (_busy || !_enabled) ? null : _pull,
                 ),
                 Padding(

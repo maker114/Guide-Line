@@ -80,11 +80,16 @@ void main() {
   /// 起一份控制器并配好同步 —— 但**先不摆进树里**：待办要先攒好，
   /// 再挂上去看它会不会端出来（真机上这两件事的先后正是"开机比对还没回来，
   /// 外壳已经画好了"）。
-  Future<AppController> bootReady(_FakeGateway gateway, StoreFile local) async {
+  Future<AppController> bootReady(
+    _FakeGateway gateway,
+    StoreFile local, {
+    bool isDesktopOverride = true,
+  }) async {
     final app = await AppController.bootstrap(
       dataDirectoryOverride: tempDir,
       gitHubGateway: gateway,
       gitHubCredentials: _FakeCredentials('ghp_token'),
+      isDesktopOverride: isDesktopOverride,
     );
     await app.saveGitHubBackupConfig(configured, 'ghp_token');
     expect(app.applyImport(local), isNull, reason: '种一份本机数据');
@@ -159,7 +164,7 @@ void main() {
 
     await pumpShell(tester, app);
 
-    expect(find.text('云端和这台手机对不上'), findsOneWidget);
+    expect(find.text('云端和这台电脑对不上'), findsOneWidget);
     expect(
       find.text('覆盖云端数据'),
       findsNothing,
@@ -191,7 +196,7 @@ void main() {
 
     await pumpShell(tester, app);
 
-    expect(find.text('云端和这台手机对不上'), findsOneWidget);
+    expect(find.text('云端和这台电脑对不上'), findsOneWidget);
     expect(find.text('覆盖云端数据'), findsOneWidget, reason: '本机有东西，覆盖是允许的动作');
     expect(find.text('使用云端数据'), findsOneWidget);
   });
@@ -219,6 +224,24 @@ void main() {
     await app.startupSyncCheck();
     await tester.pumpAndSettle();
     expect(find.text('连不上 GitHub'), findsNothing);
+  });
+
+  testWidgets('手机端保留原来的“这台手机”标题', (tester) async {
+    final gateway = _FakeGateway(
+      remote: remoteOf(storeWith(savedAt: now - 60000, projects: 3)),
+    );
+    final app = await bootReady(
+      gateway,
+      storeWith(savedAt: now, projects: 0),
+      isDesktopOverride: false,
+    );
+
+    await pumpShell(tester, app);
+
+    expect(find.text('云端和这台手机对不上'), findsOneWidget);
+    await tester.tap(find.text('使用云端数据'));
+    await tester.pumpAndSettle();
+    await drainDoneLinger(tester);
   });
 }
 

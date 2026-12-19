@@ -34,7 +34,11 @@ void main() {
     }
   });
 
-  AppController controllerWith(AppStorage storage, {ShareFileHook? shareFile}) {
+  AppController controllerWith(
+    AppStorage storage, {
+    ShareFileHook? shareFile,
+    bool? isDesktopOverride,
+  }) {
     final report = storage.load();
     return AppController(
       storage: storage,
@@ -42,6 +46,7 @@ void main() {
       dataDirectory: tempDir,
       startupWarnings: const <String>[],
       shareFile: shareFile,
+      isDesktopOverride: isDesktopOverride,
     );
   }
 
@@ -107,6 +112,7 @@ void main() {
       var shareCalls = 0;
       final app = controllerWith(
         storage,
+        isDesktopOverride: true,
         shareFile: (path, {required text, required subject}) async {
           shareCalls += 1;
           return false; // 用户在分享面板上取消了
@@ -119,11 +125,25 @@ void main() {
       expect(shareCalls, 1, reason: '确实走过分享这一步');
       expect(result.ok, isTrue, reason: '写文件本身成功了，不该报成失败');
       expect(result.message, contains('应用私有目录'));
-      expect(result.message, contains('没有离开手机'));
+      expect(result.message, contains('没有离开这台电脑'));
       expect(result.message, contains('不会销账'));
       expect(storage.listExports(), isNotEmpty, reason: '文件仍然写进了私有目录');
       expect(app.lastExportedAt, isNull, reason: '没分享出去就不记账');
       expect(app.exportOverdue, isTrue, reason: '「该导出了」必须继续挂着');
+    });
+
+    test('手机端取消分享：仍用原来的“没有离开手机”', () async {
+      final storage = AppStorage(AppPaths(tempDir));
+      final app = controllerWith(
+        storage,
+        isDesktopOverride: false,
+        shareFile: (path, {required text, required subject}) async => false,
+      );
+
+      final result = await app.exportAndShare();
+
+      expect(result.message, contains('没有离开手机'));
+      expect(result.message, isNot(contains('电脑')));
     });
 
     test('真的分享出去：记下时间，提醒销账', () async {

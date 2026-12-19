@@ -256,7 +256,12 @@ class _ExportPageState extends State<ExportPage> {
       return;
     }
 
-    final preview = _mergePreviewText(picked.file.name, picked.payload.exportedAt, report);
+    final preview = _mergePreviewText(
+      picked.file.name,
+      picked.payload.exportedAt,
+      report,
+      localDevice: widget.app.thisDevice,
+    );
     // 合并的结果也**逐条摆出来**：报告说的是"每一类新增/更新多少"，
     // 面板说的是"具体多了哪几条、哪几条被顶掉"——后者才是"我敢不敢按下去"的依据。
     final diff = diffStores(base: local, target: outcome.store);
@@ -265,7 +270,7 @@ class _ExportPageState extends State<ExportPage> {
             context,
             diff: diff,
             title: '合并导入：两份并成一份',
-            baseLabel: '现在这台手机 · ${_countsText(_currentCounts)}',
+            baseLabel: '现在${widget.app.thisDevice} · ${_countsText(_currentCounts)}',
             targetLabel: '合并后 · ${_countsText(_liveCountsOfStore(outcome.store))}',
             confirmLabel: '合并',
             cancelLabel: '取消',
@@ -366,7 +371,12 @@ String _netChangeText(int currentTotal, int incomingTotal) {
 ///   · 同一条记录以较新的一方为准，**同一秒以本机为准**（对方同秒的修改不会
 ///     覆盖你手上正在看的记录 —— 这条写死在 `mergeStores` 里）；
 ///   · 引用不会当场改写（悬挂交给加载层），而且合并前会先留一份备份。
-String _mergePreviewText(String fileName, int? exportedAt, MergeReport report) {
+String _mergePreviewText(
+  String fileName,
+  int? exportedAt,
+  MergeReport report, {
+  required String localDevice,
+}) {
   final lines = <String>[
     '文件名：$fileName',
     '导出时间：${exportedAt == null ? '未知' : formatTimestamp(exportedAt)}',
@@ -390,7 +400,7 @@ String _mergePreviewText(String fileName, int? exportedAt, MergeReport report) {
     // 摆给用户看是术语泄漏 —— 原来那句"4 条墓碑是对方删除过的记录"读起来像在
     // 说别的东西。先把"是什么"说清楚，再解释为什么要留着它。
     lines.add('另有 ${report.tombstones} 条对方删掉过的记录：'
-        '它们的正文不会进这台手机，只留一个"已删除"的记号，'
+        '它们的正文不会进$localDevice，只留一个"已删除"的记号，'
         '免得下次导入时又被对方当成新记录送回来。');
   }
   if (report.danglingReferences > 0) {

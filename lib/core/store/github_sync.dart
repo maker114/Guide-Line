@@ -471,6 +471,7 @@ SyncPlan analyzeSync({
   required RemoteBackup? remote,
   required SyncRecord? lastSync,
   String remoteCommitSha = '',
+  String localDeviceLabel = '这台手机',
 }) {
   final localCount = liveRecordCount(local);
   final remoteSavedAt = remote?.savedAt;
@@ -519,7 +520,7 @@ SyncPlan analyzeSync({
     if (!contentDiff.hasChanges) {
       return SyncPlan(
         action: SyncAction.noChange,
-        message: '这台手机上的内容和云端是同一份，'
+        message: '$localDeviceLabel上的内容和云端是同一份，'
             '只是时间戳对不上（两边最后都改于 ${formatStamp(localSavedAt)} / '
             '${formatStamp(remoteSavedAt)}）。\n'
             '共 $localCount 条记录，不需要推送也不需要拉取。',

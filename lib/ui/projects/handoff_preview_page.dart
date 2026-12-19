@@ -95,7 +95,7 @@ class _HandoffPreviewPageState extends State<HandoffPreviewPage> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '导出后文件会离开这台手机；请确认上面没有你不想外发的内容。',
+                    '导出后文件会离开${widget.app.thisDevice}；请确认上面没有你不想外发的内容。',
                     style: theme.textTheme.bodySmall
                         ?.copyWith(color: theme.colorScheme.error),
                   ),

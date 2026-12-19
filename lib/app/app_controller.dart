@@ -24,6 +24,7 @@ import '../features/workspace.dart';
 import '../platform/ai_client.dart';
 import '../platform/data_directory.dart';
 import '../platform/data_transfer_platform.dart';
+import '../platform/device_platform.dart';
 import '../platform/github_backup_client.dart';
 import '../platform/notification_service.dart';
 import '../platform/server_backup_client.dart';
@@ -64,7 +65,9 @@ class AppController extends ChangeNotifier {
     ServerBackupGateway? serverGateway,
     ServerCredentialStore? serverCredentials,
     bool? remindersSupportedOverride,
-  })  : startupWarnings = List<String>.unmodifiable(startupWarnings),
+    bool? isDesktopOverride,
+  })  : isDesktop = isDesktopOverride ?? DevicePlatform.isDesktop,
+        startupWarnings = List<String>.unmodifiable(startupWarnings),
         ai = aiGenerator ?? const HttpAiTextGenerator(),
         credentials = credentialStore ?? const SecureAiCredentialStore(),
         shareFile = shareFile ?? _defaultShareFile,
@@ -78,6 +81,17 @@ class AppController extends ChangeNotifier {
         remindersSupported =
             remindersSupportedOverride ?? NotificationService.instance.supported;
 
+  /// 文案是否按电脑端取词。默认看平台（只有 Windows 构建为真），测试可覆盖。
+  ///
+  /// 这里跟平台走，不看窗口宽度：宽屏 Android 仍是手机端。
+  final bool isDesktop;
+
+  /// 界面里对“本机”的称呼：电脑端是“这台电脑”，手机端保持“这台手机”。
+  String get thisDevice => isDesktop ? '这台电脑' : '这台手机';
+
+  /// 指另一台参与同步的设备。电脑端不假定对方也是电脑。
+  String get anotherDevice => isDesktop ? '另一台设备' : '另一台手机';
+
   /// 从磁盘装配（唯一入口）。
   static Future<AppController> bootstrap({
     Directory? dataDirectoryOverride,
@@ -89,6 +103,7 @@ class AppController extends ChangeNotifier {
     ServerBackupGateway? serverGateway,
     ServerCredentialStore? serverCredentials,
     bool? remindersSupportedOverride,
+    bool? isDesktopOverride,
   }) async {
     final dir = await DataDirectory.resolve(override: dataDirectoryOverride);
     final storage = AppStorage(AppPaths(dir));
@@ -109,6 +124,7 @@ class AppController extends ChangeNotifier {
       serverGateway: serverGateway,
       serverCredentials: serverCredentials,
       remindersSupportedOverride: remindersSupportedOverride,
+      isDesktopOverride: isDesktopOverride,
     ).._loadBackgroundBytes();
     // 两条同步只能开一条：旧版本可能两条都开着，这里按"最近成功同步过的那条"收口。
     controller._normalizeSyncPipelines();
@@ -1053,7 +1069,7 @@ class AppController extends ChangeNotifier {
       }
       return (
         ok: true,
-        message: '文件只落在应用私有目录：$name，没有离开手机，'
+        message: '文件只落在应用私有目录：$name，没有离开${isDesktop ? '这台电脑' : '手机'}，'
             '导出提醒不会销账；如需销账请成功分享一次。',
       );
     } catch (error) {
@@ -1524,6 +1540,7 @@ class AppController extends ChangeNotifier {
         // 需求④（ADR-093）：云端**此刻**那一次提交的码。它跟上次同步记账里那一个
         // 一致，就说明这中间没有第三方动过云端，本机可以直接覆盖上去。
         remoteCommitSha: remoteCommit?.sha ?? '',
+        localDeviceLabel: thisDevice,
       );
       return (
         remote: remote,
@@ -1837,7 +1854,7 @@ class AppController extends ChangeNotifier {
         pendingStartupSync = StartupSyncRequest(
           diff: diffStores(base: remoteStore, target: local),
           message: '云端备份里有 ${liveRecordCount(remoteStore)} 条记录，'
-              '这台手机上一个字都还没有。可以先把云端那份取回来，'
+              '$thisDevice上一个字都还没有。可以先把云端那份取回来，'
               '取回之后两边就是同一份了。',
           pullOnly: true,
           cloudStore: remoteStore,
@@ -1917,7 +1934,7 @@ class AppController extends ChangeNotifier {
           pendingStartupSync = StartupSyncRequest(
             diff: diff,
             message: '云端数据已经不是上次同步过的那一次提交，提交码对不上，'
-                '这台手机上也有改动。请选择保留哪一边的数据。',
+                '$thisDevice上也有改动。请选择保留哪一边的数据。',
             cloudStore: remoteStore,
             localStore: local,
             cloudCommit: shortSha(check.remoteCommit?.sha ?? ''),
@@ -1942,8 +1959,8 @@ class AppController extends ChangeNotifier {
           pendingStartupSync = StartupSyncRequest(
             diff: choiceDiff,
             message: plan.action == SyncAction.pull
-                ? '云端数据比这台手机新，提交码对不上。请选择保留哪一边的数据。'
-                : '云端和这台手机都改过，提交码对不上。请选择保留哪一边的数据。',
+                ? '云端数据比$thisDevice新，提交码对不上。请选择保留哪一边的数据。'
+                : '云端和$thisDevice都改过，提交码对不上。请选择保留哪一边的数据。',
             cloudStore: remoteForChoice,
             localStore: local,
             cloudCommit: shortSha(check.remoteCommit?.sha ?? ''),
@@ -2132,6 +2149,7 @@ class AppController extends ChangeNotifier {
         // 与自动同步同一套判定（Q-4：手动页本质是自动推送的手动版）：
         // 提交码对得上就直接覆盖，不再要第二次确认。
         remoteCommitSha: remoteCommit?.sha ?? '',
+        localDeviceLabel: thisDevice,
       );
 
       if (plan.action == SyncAction.noChange) {
@@ -2149,7 +2167,7 @@ class AppController extends ChangeNotifier {
       if (plan.action == SyncAction.localEmpty) {
         return PushOutcome.failure(
           '${plan.message}\n\n'
-          '为避免误覆盖远程数据，这里不再继续：请先在这台手机上恢复数据，或者到远程把备份保存下来。',
+          '为避免误覆盖远程数据，这里不再继续：请先$thisDevice上恢复数据，或者到远程把备份保存下来。',
         );
       }
       if (plan.action == SyncAction.pull || plan.action == SyncAction.bothChanged) {
@@ -2209,7 +2227,7 @@ class AppController extends ChangeNotifier {
         message: '已推送：${liveRecordCount(local)} 条记录 · ${formatStamp(now)}\n'
             '那一次上传的提交码：${shortSha(written.commitSha)}\n'
             '远程路径：${cleaned.path}，分支 ${cleaned.branch}\n'
-            '提交码是"同一次上传"的凭证：另一台手机上读到同一个码，就是同一份。',
+            '提交码是"同一次上传"的凭证：$anotherDevice上读到同一个码，就是同一份。',
       );
     } on GitHubBackupException catch (error) {
       return PushOutcome.failure('推送失败：${error.message}');
@@ -2425,6 +2443,7 @@ class AppController extends ChangeNotifier {
         remote: remote,
         lastSync: record,
         remoteCommitSha: remote?.commitSha ?? '',
+        localDeviceLabel: thisDevice,
       );
       return (plan: plan, remote: remote, error: null);
     } on ServerBackupException catch (error) {
@@ -2492,6 +2511,7 @@ class AppController extends ChangeNotifier {
         remote: remote,
         lastSync: record,
         remoteCommitSha: remote?.commitSha ?? '',
+        localDeviceLabel: thisDevice,
       );
 
       if (plan.action == SyncAction.noChange) {
@@ -2500,7 +2520,7 @@ class AppController extends ChangeNotifier {
       if (plan.action == SyncAction.localEmpty) {
         return PushOutcome.failure(
           '${plan.message}\n\n'
-          '为避免误覆盖服务器上的备份，这里不再继续：请先在这台手机上恢复数据。',
+          '为避免误覆盖服务器上的备份，这里不再继续：请先$thisDevice上恢复数据。',
         );
       }
       if ((plan.action == SyncAction.pull || plan.action == SyncAction.bothChanged) &&

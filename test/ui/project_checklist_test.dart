@@ -29,7 +29,10 @@ void main() {
   });
 
   Future<AppController> boot() async {
-    return AppController.bootstrap(dataDirectoryOverride: tempDir);
+    return AppController.bootstrap(
+      dataDirectoryOverride: tempDir,
+      isDesktopOverride: true,
+    );
   }
 
   /// 从项目 Tab 进到指定项目的详情页。
@@ -456,7 +459,7 @@ void main() {
 
     expect(find.textContaining('交接说明 · 交接项目'), findsOneWidget);
     expect(find.textContaining('不需要外发的部分删除即可'), findsOneWidget);
-    expect(find.textContaining('文件会离开这台手机'), findsOneWidget, reason: '必须提醒隐私');
+    expect(find.textContaining('文件会离开这台电脑'), findsOneWidget, reason: '必须提醒隐私');
     expect(find.text('导出为 .md'), findsOneWidget);
 
     // 生成的内容真的在编辑框里（含「有什么问题 / 思路」与勾选语法）

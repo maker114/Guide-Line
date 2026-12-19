@@ -22,13 +22,17 @@ void main() {
     if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
   });
 
+  Future<AppController> boot({bool isDesktopOverride = true}) =>
+      AppController.bootstrap(
+        dataDirectoryOverride: tempDir,
+        serverGateway: _FakeServerGateway(),
+        serverCredentials: const _FakeServerCredentials('server-token'),
+        gitHubCredentials: const _FakeGitHubCredentials('ghp_token'),
+        isDesktopOverride: isDesktopOverride,
+      );
+
   testWidgets('GitHub 那条开着时，开服务器先问一声；取消就保持关闭', (tester) async {
-    final app = await AppController.bootstrap(
-      dataDirectoryOverride: tempDir,
-      serverGateway: _FakeServerGateway(),
-      serverCredentials: const _FakeServerCredentials('server-token'),
-      gitHubCredentials: const _FakeGitHubCredentials('ghp_token'),
-    );
+    final app = await boot();
     await app.saveGitHubBackupConfig(
       const GitHubBackupConfig(
         enabled: true,
@@ -69,6 +73,28 @@ void main() {
     );
     expect(app.prefs.serverSyncEnabled, isFalse);
     expect(app.prefs.githubBackupEnabled, isTrue);
+    app.dispose();
+  });
+
+  testWidgets('电脑端动作文案称“这台电脑”，不把本机叫成手机', (tester) async {
+    final app = await boot(isDesktopOverride: true);
+    await tester.pumpWidget(MaterialApp(home: ServerBackupPage(app: app)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('用这台电脑的数据覆盖服务器上那份，不再问第二次'), findsOneWidget);
+    expect(find.text('先给你看服务器与这台电脑的差别，确认后才覆盖'), findsOneWidget);
+    expect(find.textContaining('手机'), findsNothing);
+    app.dispose();
+  });
+
+  testWidgets('手机端保留原来的“这台手机”文案', (tester) async {
+    final app = await boot(isDesktopOverride: false);
+    await tester.pumpWidget(MaterialApp(home: ServerBackupPage(app: app)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('用这台手机的数据覆盖服务器上那份，不再问第二次'), findsOneWidget);
+    expect(find.text('先给你看服务器与这台手机的差别，确认后才覆盖'), findsOneWidget);
+    expect(find.textContaining('电脑'), findsNothing);
     app.dispose();
   });
 }

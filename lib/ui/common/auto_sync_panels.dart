@@ -132,7 +132,7 @@ class _AutoSyncPanelsState extends State<AutoSyncPanels> {
       diff: diff,
       title: '本次改动需要推送',
       baseLabel: '云端数据，将被覆盖',
-      targetLabel: '这台手机，将推送至云端',
+      targetLabel: '${widget.app.thisDevice}，将推送至云端',
       confirmLabel: '推送',
       cancelLabel: '暂不推送',
       // 两行对照：**云端第一行、本地第二行**（用户口径）。
@@ -176,9 +176,9 @@ class _AutoSyncPanelsState extends State<AutoSyncPanels> {
     final choice = await showStoreDiffSheet(
       widget.shellContext,
       diff: request.diff,
-      title: '云端和这台手机对不上',
+      title: '云端和${widget.app.thisDevice}对不上',
       baseLabel: '云端数据',
-      targetLabel: '这台手机',
+      targetLabel: widget.app.thisDevice,
       confirmLabel: '覆盖云端数据',
       cancelLabel: '使用云端数据',
       barrierDismissible: false,

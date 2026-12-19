@@ -72,11 +72,16 @@ void main() {
         bytes: ExportCodec.encode(store, exportedAt: store.savedAt),
       );
 
-  Future<AppController> boot(_FakeGateway gateway, _FakeCredentials credentials) =>
+  Future<AppController> boot(
+    _FakeGateway gateway,
+    _FakeCredentials credentials, {
+    bool isDesktopOverride = true,
+  }) =>
       AppController.bootstrap(
         dataDirectoryOverride: tempDir,
         gitHubGateway: gateway,
         gitHubCredentials: credentials,
+        isDesktopOverride: isDesktopOverride,
       );
 
   Future<void> openPage(WidgetTester tester, AppController app) async {
@@ -231,7 +236,7 @@ void main() {
       await openPage(tester, app);
       await tapAction(tester, '从 GitHub 拉取');
 
-      expect(find.text('用远程备份覆盖这台手机'), findsOneWidget);
+      expect(find.text('用远程备份覆盖这台电脑'), findsOneWidget);
       // 2026-10-02 用户第 3 条：条数不再塞在标签里，改为开头两行对照
       //（"云端：项目 3 · … · 提交码 xxx" / "本地：项目 1 · …"）。
       // ⚠️ 断言要**限定在面板里**：同步页自己也有同形的两行对照，
@@ -296,7 +301,7 @@ void main() {
       await openPage(tester, app);
       await tapAction(tester, '从 GitHub 拉取');
 
-      expect(find.text('用远程备份覆盖这台手机'), findsNothing);
+      expect(find.text('用远程备份覆盖这台电脑'), findsNothing);
       expect(find.textContaining('远程备份是 0 条记录，不算可用备份'), findsOneWidget);
     });
 
@@ -314,9 +319,9 @@ void main() {
       await tapAction(tester, '从 GitHub 拉取');
 
       // 内容一条不差：不摆差异面板（没什么可看的），只提醒一句。
-      expect(find.text('云端和这台手机是同一份'), findsOneWidget);
+      expect(find.text('云端和这台电脑是同一份'), findsOneWidget);
       expect(find.textContaining('一条不差'), findsOneWidget);
-      expect(find.text('用远程备份覆盖这台手机'), findsNothing);
+      expect(find.text('用远程备份覆盖这台电脑'), findsNothing);
 
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
@@ -372,11 +377,11 @@ void main() {
       await tapAction(tester, '从 GitHub 拉取');
 
       expect(
-        find.text('用远程备份覆盖这台手机'),
+        find.text('用远程备份覆盖这台电脑'),
         findsOneWidget,
         reason: '提交码对不上就得弹比对面板 —— 不许用"内容一条不差"把动作省掉',
       );
-      expect(find.text('云端和这台手机是同一份'), findsNothing, reason: '不该走"同一份"那支');
+      expect(find.text('云端和这台电脑是同一份'), findsNothing, reason: '不该走"同一份"那支');
 
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
@@ -746,7 +751,7 @@ void main() {
       // 同样只用一次 `pump()`。
       await tester.pump();
 
-      expect(find.text('云端与这台手机的差别'), findsOneWidget);
+      expect(find.text('云端与这台电脑的差别'), findsOneWidget);
       expect(
         find.text('知道了'),
         findsOneWidget,
@@ -781,6 +786,20 @@ void main() {
       expect(tileOf('推送到 GitHub').onTap, isNull, reason: '开关关着，推送要禁用');
       expect(tileOf('从 GitHub 拉取').onTap, isNull, reason: '开关关着，拉取要禁用');
     });
+  });
+
+  testWidgets('手机端保留原措辞，不出现“这台电脑”', (tester) async {
+    final app = await boot(
+      _FakeGateway(),
+      _FakeCredentials('ghp_token'),
+      isDesktopOverride: false,
+    );
+    await openPage(tester, app);
+
+    expect(find.text('用这台手机的数据覆盖云端，不再问第二次'), findsOneWidget);
+    expect(find.text('先给你看云端与这台手机的差别，确认后才覆盖'), findsOneWidget);
+    expect(find.textContaining('这台电脑'), findsNothing);
+    app.dispose();
   });
 }
 
