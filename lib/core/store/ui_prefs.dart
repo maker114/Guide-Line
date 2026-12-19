@@ -55,7 +55,7 @@ class UiPrefs {
 
   static const UiPrefs empty = UiPrefs();
 
-  /// 默认主题 id（与 `lib/ui/theme/app_theme.dart` 里的预设表对应）。
+  /// 默认主题 id（与 `lib/ui/shared/theme/app_theme.dart` 里的预设表对应）。
   ///
   /// 这里放一个字面量而不是 import 主题表：core 层是纯 Dart，不认识 Flutter 的 `Color`。
   static const String defaultThemeId = 'default';

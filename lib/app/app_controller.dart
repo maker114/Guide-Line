@@ -24,7 +24,6 @@ import '../features/workspace.dart';
 import '../platform/ai_client.dart';
 import '../platform/data_directory.dart';
 import '../platform/data_transfer_platform.dart';
-import '../platform/device_platform.dart';
 import '../platform/github_backup_client.dart';
 import '../platform/notification_service.dart';
 import '../platform/server_backup_client.dart';
@@ -39,6 +38,31 @@ typedef ShareFileHook = Future<bool> Function(
   required String text,
   required String subject,
 });
+
+/// 一次「导出并分享」走到了哪一步。
+///
+/// 共享动作只返回结局与事实（文件名 / 错误），不拼“这台电脑 / 手机”这类
+/// 按端而变的句子；具体说法由各端 `UiCopy` 决定。
+enum ExportShareStatus { shared, stayedLocal, failed }
+
+class ExportShareOutcome {
+  const ExportShareOutcome._(this.status, {this.fileName, this.error});
+
+  const ExportShareOutcome.shared(String fileName)
+    : this._(ExportShareStatus.shared, fileName: fileName);
+
+  const ExportShareOutcome.stayedLocal(String fileName)
+    : this._(ExportShareStatus.stayedLocal, fileName: fileName);
+
+  const ExportShareOutcome.failed(String error)
+    : this._(ExportShareStatus.failed, error: error);
+
+  final ExportShareStatus status;
+  final String? fileName;
+  final String? error;
+
+  bool get ok => status != ExportShareStatus.failed;
+}
 
 /// 应用装配与动作门面（**单机形态**）。
 ///
@@ -65,32 +89,19 @@ class AppController extends ChangeNotifier {
     ServerBackupGateway? serverGateway,
     ServerCredentialStore? serverCredentials,
     bool? remindersSupportedOverride,
-    bool? isDesktopOverride,
-  })  : isDesktop = isDesktopOverride ?? DevicePlatform.isDesktop,
-        startupWarnings = List<String>.unmodifiable(startupWarnings),
-        ai = aiGenerator ?? const HttpAiTextGenerator(),
-        credentials = credentialStore ?? const SecureAiCredentialStore(),
-        shareFile = shareFile ?? _defaultShareFile,
-        gitHub = gitHubGateway ?? HttpGitHubBackupGateway(),
-        gitHubStore = gitHubCredentials ?? const SecureGitHubCredentialStore(),
-        server = serverGateway ?? HttpServerBackupGateway(),
-        serverStore = serverCredentials ?? const SecureServerCredentialStore(),
-        // 默认看平台（电脑端不做提醒）；测试里可以覆盖 —— 与上面那几个注入点
-        // 同一套做法。不覆盖的话，UI 用例跑在宿主机上永远只能看到
-        // "电脑端不做提醒"那一句，开关与两档根本没机会被点到。
-        remindersSupported =
-            remindersSupportedOverride ?? NotificationService.instance.supported;
-
-  /// 文案是否按电脑端取词。默认看平台（只有 Windows 构建为真），测试可覆盖。
-  ///
-  /// 这里跟平台走，不看窗口宽度：宽屏 Android 仍是手机端。
-  final bool isDesktop;
-
-  /// 界面里对“本机”的称呼：电脑端是“这台电脑”，手机端保持“这台手机”。
-  String get thisDevice => isDesktop ? '这台电脑' : '这台手机';
-
-  /// 指另一台参与同步的设备。电脑端不假定对方也是电脑。
-  String get anotherDevice => isDesktop ? '另一台设备' : '另一台手机';
+  }) : startupWarnings = List<String>.unmodifiable(startupWarnings),
+       ai = aiGenerator ?? const HttpAiTextGenerator(),
+       credentials = credentialStore ?? const SecureAiCredentialStore(),
+       shareFile = shareFile ?? _defaultShareFile,
+       gitHub = gitHubGateway ?? HttpGitHubBackupGateway(),
+       gitHubStore = gitHubCredentials ?? const SecureGitHubCredentialStore(),
+       server = serverGateway ?? HttpServerBackupGateway(),
+       serverStore = serverCredentials ?? const SecureServerCredentialStore(),
+       // 默认看平台（电脑端不做提醒）；测试里可以覆盖 —— 与上面那几个注入点
+       // 同一套做法。不覆盖的话，UI 用例跑在宿主机上永远只能看到
+       // "电脑端不做提醒"那一句，开关与两档根本没机会被点到。
+       remindersSupported =
+           remindersSupportedOverride ?? NotificationService.instance.supported;
 
   /// 从磁盘装配（唯一入口）。
   static Future<AppController> bootstrap({
@@ -103,7 +114,6 @@ class AppController extends ChangeNotifier {
     ServerBackupGateway? serverGateway,
     ServerCredentialStore? serverCredentials,
     bool? remindersSupportedOverride,
-    bool? isDesktopOverride,
   }) async {
     final dir = await DataDirectory.resolve(override: dataDirectoryOverride);
     final storage = AppStorage(AppPaths(dir));
@@ -124,7 +134,6 @@ class AppController extends ChangeNotifier {
       serverGateway: serverGateway,
       serverCredentials: serverCredentials,
       remindersSupportedOverride: remindersSupportedOverride,
-      isDesktopOverride: isDesktopOverride,
     ).._loadBackgroundBytes();
     // 两条同步只能开一条：旧版本可能两条都开着，这里按"最近成功同步过的那条"收口。
     controller._normalizeSyncPipelines();
@@ -147,8 +156,7 @@ class AppController extends ChangeNotifier {
     String path, {
     required String text,
     required String subject,
-  }) =>
-      DataTransferPlatform.shareFile(path, text: text, subject: subject);
+  }) => DataTransferPlatform.shareFile(path, text: text, subject: subject);
 
   /// 有没有推开的编辑页（自动拉取要避开它：那一下会整份重载工作区）。
   ///
@@ -245,8 +253,9 @@ class AppController extends ChangeNotifier {
       : _fileNameOf(recoveredFromBackupPath!);
 
   /// 隔离文件的**文件名**列表（完整路径太长，界面上给名字 + 目录）。
-  List<String> get quarantinedFileNames =>
-      <String>[for (final path in quarantinedPaths) _fileNameOf(path)];
+  List<String> get quarantinedFileNames => <String>[
+    for (final path in quarantinedPaths) _fileNameOf(path),
+  ];
 
   /// 告警条点开后逐条显示的明细。
   List<String> get dataIncidentLines {
@@ -334,7 +343,8 @@ class AppController extends ChangeNotifier {
   /// 数的是「已归档 + 已丢弃 + 已合并 + 回收站」四路，而「因所属项目归档而看不见」的那些
   /// 待处理灵感属于「已处理的灵感」那一档、却不在前面四路里 —— 不加它就少算一档。
   int get archiveCount =>
-      workspace.archiveZone.totalCount + workspace.inspirationsHiddenByArchivedProjects;
+      workspace.archiveZone.totalCount +
+      workspace.inspirationsHiddenByArchivedProjects;
 
   /// **已逾期**：口径与算法**只有一处** —— `Workspace.overdueTasks()`（Q19）。
   ///
@@ -424,9 +434,7 @@ class AppController extends ChangeNotifier {
     final record = storage.readSyncRecord();
     if (record == null) return;
     if (record.localCommitSha == remoteCommitSha) return;
-    storage.writeSyncRecord(
-      record.copyWith(localCommitSha: remoteCommitSha),
-    );
+    storage.writeSyncRecord(record.copyWith(localCommitSha: remoteCommitSha));
     notifyListeners();
   }
 
@@ -452,7 +460,9 @@ class AppController extends ChangeNotifier {
   Uint8List? backgroundBytes;
 
   void _loadBackgroundBytes() {
-    backgroundBytes = prefs.hasBackground ? storage.readBackgroundImage() : null;
+    backgroundBytes = prefs.hasBackground
+        ? storage.readBackgroundImage()
+        : null;
   }
 
   /// 外观类偏好统一入口（主题 / 背景参数）。取色由 UI 层算好后一并传进来。
@@ -466,7 +476,10 @@ class AppController extends ChangeNotifier {
     try {
       final file = storage.saveBackgroundImage(bytes);
       workspace.updatePrefs(
-        prefs.copyWith(backgroundImagePath: file.path, backgroundSeedHex: seedHex),
+        prefs.copyWith(
+          backgroundImagePath: file.path,
+          backgroundSeedHex: seedHex,
+        ),
       );
       backgroundBytes = Uint8List.fromList(bytes);
       notifyListeners();
@@ -490,7 +503,9 @@ class AppController extends ChangeNotifier {
     final file = storage.paths.storeFile;
     if (!file.existsSync()) return '—';
     final kb = file.lengthSync() / 1024;
-    return kb < 1024 ? '${kb.toStringAsFixed(1)} KB' : '${(kb / 1024).toStringAsFixed(2)} MB';
+    return kb < 1024
+        ? '${kb.toStringAsFixed(1)} KB'
+        : '${(kb / 1024).toStringAsFixed(2)} MB';
   }
 
   /// 执行业务动作：把 `RuleViolation` 变成可读文案（返回 null 表示成功）。
@@ -636,9 +651,10 @@ class AppController extends ChangeNotifier {
       // 提醒正是"催"的地方之一，所以与 `Workspace.overdueTasks()` 同一口径
       // （那一页的理由写在 `openTasks()` 的文档里）。
       final candidates = prefs.reminderEnabled || prefs.dailyDigestEnabled
-          ? workspace.openTasks()
-              .where((task) => !workspace.isEventMutedForDue(task.eventId))
-              .toList(growable: false)
+          ? workspace
+                .openTasks()
+                .where((task) => !workspace.isEventMutedForDue(task.eventId))
+                .toList(growable: false)
           : const <Task>[];
       // 总开关关着就只撤不排：两档提前量属于它（「今日事」走下面另一条路）
       if (prefs.reminderEnabled) {
@@ -756,7 +772,10 @@ class AppController extends ChangeNotifier {
 
   /// 改某一档的提前量（越界会被夹到 [ReminderLead.minMinutes] ~ [ReminderLead.maxMinutes]）。
   Future<void> setReminderLeadMinutes(int slot, int minutes) {
-    final value = minutes.clamp(ReminderLead.minMinutes, ReminderLead.maxMinutes);
+    final value = minutes.clamp(
+      ReminderLead.minMinutes,
+      ReminderLead.maxMinutes,
+    );
     return _updateReminderLead(slot, (lead) => lead.copyWith(minutes: value));
   }
 
@@ -938,7 +957,9 @@ class AppController extends ChangeNotifier {
   String? revertImplementation(String projectId) {
     final snapshot = storage.readImplementationSnapshot(projectId);
     if (snapshot == null) return '没有可退回的上一版';
-    final error = run(() => workspace.replaceImplementation(projectId, snapshot));
+    final error = run(
+      () => workspace.replaceImplementation(projectId, snapshot),
+    );
     if (error != null) return error;
     storage.clearImplementationSnapshot(projectId);
     notifyListeners();
@@ -948,7 +969,8 @@ class AppController extends ChangeNotifier {
   // ------------------------------------------------------------ 重置（2026-09-28）
 
   /// 「重置」的范围：本级 + 它的所有直属下级。
-  List<Project> resetScopeOf(String projectId) => workspace.resetScopeOf(projectId);
+  List<Project> resetScopeOf(String projectId) =>
+      workspace.resetScopeOf(projectId);
 
   /// 一次「重置」影响到的项目**条数**与**清单条目数**（确认框要用它说话）。
   ({int projects, int items}) resetImpactOf(String projectId) {
@@ -976,7 +998,8 @@ class AppController extends ChangeNotifier {
     required bool implementationsOnly,
     List<String>? overrideIds,
   }) {
-    final ids = overrideIds ?? <String>[for (final p in resetScopeOf(projectId)) p.id];
+    final ids =
+        overrideIds ?? <String>[for (final p in resetScopeOf(projectId)) p.id];
     final byId = <String, Project>{
       for (final project in workspace.liveProjects) project.id: project,
     };
@@ -1010,7 +1033,9 @@ class AppController extends ChangeNotifier {
   /// 清完只剩未完成项，可以接着排下一批。返回真正删掉的条数。
   int clearDoneItems(String projectId) {
     final scope = resetScopeOf(projectId);
-    final removed = workspace.clearDoneItems(<String>[for (final p in scope) p.id]);
+    final removed = workspace.clearDoneItems(<String>[
+      for (final p in scope) p.id,
+    ]);
     if (removed > 0) notifyListeners();
     return removed;
   }
@@ -1050,10 +1075,13 @@ class AppController extends ChangeNotifier {
   /// 文件写在应用私有目录里，用户一旦取消分享它就没出去，而卸载 App 会把私有目录
   /// 一起删掉。所以只有 [shareFile] 真的返回 `true` 才记一次"已导出"——
   /// 否则那句"超过 7 天没导出"的提醒不销账，用户不会被一个假账哄过去。
-  Future<({bool ok, String message})> exportAndShare() async {
+  Future<ExportShareOutcome> exportAndShare() async {
     try {
       final now = Ids.nowMillis();
-      final bytes = ExportCodec.encode(workspace.buildStoreFile(), exportedAt: now);
+      final bytes = ExportCodec.encode(
+        workspace.buildStoreFile(),
+        exportedAt: now,
+      );
       final file = storage.writeExport(bytes, nowMillis: now);
       final name = _fileNameOf(file.path);
 
@@ -1065,15 +1093,11 @@ class AppController extends ChangeNotifier {
       if (shared) {
         workspace.markExported(now);
         notifyListeners();
-        return (ok: true, message: '已导出并分享：$name');
+        return ExportShareOutcome.shared(name);
       }
-      return (
-        ok: true,
-        message: '文件只落在应用私有目录：$name，没有离开${isDesktop ? '这台电脑' : '手机'}，'
-            '导出提醒不会销账；如需销账请成功分享一次。',
-      );
+      return ExportShareOutcome.stayedLocal(name);
     } catch (error) {
-      return (ok: false, message: '导出失败：$error');
+      return ExportShareOutcome.failed('$error');
     }
   }
 
@@ -1201,7 +1225,10 @@ class AppController extends ChangeNotifier {
     final normalized = config.normalized();
     try {
       workspace.updatePrefs(
-        prefs.copyWith(aiBaseUrl: normalized.baseUrl, aiModel: normalized.model),
+        prefs.copyWith(
+          aiBaseUrl: normalized.baseUrl,
+          aiModel: normalized.model,
+        ),
       );
       // 空 Key 表示"清掉"，不要把空串写进安全存储
       if (normalized.apiKey.isEmpty) {
@@ -1242,7 +1269,8 @@ class AppController extends ChangeNotifier {
       );
       return (
         ok: true,
-        message: '连通成功\n'
+        message:
+            '连通成功\n'
             '请求地址：${normalized.chatCompletionsUrl}\n'
             '模型：${normalized.model}\n'
             '模型回复：${text.trim()}',
@@ -1250,7 +1278,8 @@ class AppController extends ChangeNotifier {
     } on AiRequestException catch (error) {
       return (
         ok: false,
-        message: '连接失败\n请求地址：${normalized.chatCompletionsUrl}\n模型：${normalized.model}\n'
+        message:
+            '连接失败\n请求地址：${normalized.chatCompletionsUrl}\n模型：${normalized.model}\n'
             '原因：${error.message}',
       );
     } catch (error) {
@@ -1262,7 +1291,9 @@ class AppController extends ChangeNotifier {
   ///
   /// 分成"生成"与"写回"两步是刻意的：模型可能编造清单里没有的东西，
   /// 必须让用户**先看到再确认**（《定义与边界》§10）。
-  Future<({String? text, String? error})> summarizeProjectItems(String projectId) async {
+  Future<({String? text, String? error})> summarizeProjectItems(
+    String projectId,
+  ) async {
     final project = workspace.findProject(projectId);
     if (project == null || project.deleted) return (text: null, error: '项目不存在');
     if (project.items.isEmpty) {
@@ -1280,7 +1311,8 @@ class AppController extends ChangeNotifier {
           projectTitle: project.title,
           purpose: project.purpose,
           items: <({String text, bool done})>[
-            for (final item in project.items) (text: item.text, done: item.done),
+            for (final item in project.items)
+              (text: item.text, done: item.done),
           ],
         ),
       );
@@ -1302,7 +1334,9 @@ class AppController extends ChangeNotifier {
   /// 返回的是**一段文本，一行一条**（不是 `List`）：预览页那一个可编辑的编辑框
   /// 两种方向共用，用户改完再点写入。解析交回给 `Workspace.splitImplementationLines`
   /// —— 它本来就会丢掉 `-` / `1.` 这类记号，模型多写记号也不至于出错。
-  Future<({String? text, String? error})> splitProjectItems(String projectId) async {
+  Future<({String? text, String? error})> splitProjectItems(
+    String projectId,
+  ) async {
     final project = workspace.findProject(projectId);
     if (project == null || project.deleted) return (text: null, error: '项目不存在');
     if (project.implementation.trim().isEmpty) {
@@ -1345,7 +1379,9 @@ class AppController extends ChangeNotifier {
     if (commit == null || !commit.known) {
       return '远程提交：读不到。这个路径还没有提交，或者分支里一条提交都没有。';
     }
-    final when = commit.committedAt == null ? '' : ' · ${formatStamp(commit.committedAt)}';
+    final when = commit.committedAt == null
+        ? ''
+        : ' · ${formatStamp(commit.committedAt)}';
     return '远程提交：${shortSha(commit.sha)}$when';
   }
 
@@ -1353,7 +1389,8 @@ class AppController extends ChangeNotifier {
   ///
   /// 与 [readAiConfig] 同一口径：Token 读不出来当"没配置"，不报错 ——
   /// 部分 ROM 上 Keystore 偶发失败，不该让设置页崩掉。
-  Future<({GitHubBackupConfig config, String token})> readGitHubBackupConfig() async {
+  Future<({GitHubBackupConfig config, String token})>
+  readGitHubBackupConfig() async {
     final token = await gitHubStore.readToken();
     return (
       config: GitHubBackupConfig(
@@ -1378,7 +1415,8 @@ class AppController extends ChangeNotifier {
   ) async {
     final cleaned = config.normalized();
     final old = prefs;
-    final moved = cleaned.owner != old.githubBackupOwner ||
+    final moved =
+        cleaned.owner != old.githubBackupOwner ||
         cleaned.repo != old.githubBackupRepo ||
         cleaned.branch != old.githubBackupBranch ||
         cleaned.path != old.githubBackupPath;
@@ -1436,10 +1474,16 @@ class AppController extends ChangeNotifier {
     final where = '$host${cleaned.contentsApiPath}，分支 ${cleaned.branch}';
 
     try {
-      final remote = await gitHub.readBackup(config: cleaned, token: token.trim());
+      final remote = await gitHub.readBackup(
+        config: cleaned,
+        token: token.trim(),
+      );
       // 顺手读"远程此刻那一次提交"：只读一次，不写任何东西。
       // 它与文件内容一起，才答得出"远程停在哪一次上传"。
-      final commit = await gitHub.latestCommit(config: cleaned, token: token.trim());
+      final commit = await gitHub.latestCommit(
+        config: cleaned,
+        token: token.trim(),
+      );
       if (remote == null) {
         // 404 有两种意思，Contents API 分不出来（ADR-090）：仓库 / 权限不对，
         // 或者仓库在、只是这份文件还没推过。旧写法一律说「连上了，远程还没有
@@ -1448,11 +1492,13 @@ class AppController extends ChangeNotifier {
           config: cleaned,
           token: token.trim(),
         );
-        final branchNote =
-            repo.defaultBranch.isEmpty ? '' : '，默认分支 ${repo.defaultBranch}';
+        final branchNote = repo.defaultBranch.isEmpty
+            ? ''
+            : '，默认分支 ${repo.defaultBranch}';
         return (
           ok: true,
-          message: '连通成功：仓库 ${repo.fullName} 存在，'
+          message:
+              '连通成功：仓库 ${repo.fullName} 存在，'
               '${repo.isPrivate ? '私有' : '公开'}$branchNote。\n'
               '请求地址：$where\n'
               '${_remoteCommitLine(commit)}\n'
@@ -1463,7 +1509,8 @@ class AppController extends ChangeNotifier {
       if (!remote.readable) {
         return (
           ok: true,
-          message: '连上了，但该文件读不出 Guide Line 数据。\n'
+          message:
+              '连上了，但该文件读不出 Guide Line 数据。\n'
               '请求地址：$where\n'
               '${_remoteCommitLine(commit)}\n'
               '它可能不是本 App 推送的，推送会覆盖它。',
@@ -1471,7 +1518,8 @@ class AppController extends ChangeNotifier {
       }
       return (
         ok: true,
-        message: '连通成功\n'
+        message:
+            '连通成功\n'
             '请求地址：$where\n'
             '远程备份：${formatStamp(remote.savedAt)} · '
             '${liveRecordCount(remote.payload!.store)} 条活记录\n'
@@ -1494,16 +1542,15 @@ class AppController extends ChangeNotifier {
   /// 拿 `error` 这句中文去比对出来的（`looksOffline` 认"连不上"三个字），文案一改
   /// 就静默失配；现在由抛错的地方标（ADR-095）。
   Future<
-      ({
-        RemoteBackup? remote,
-        RemoteCommit? remoteCommit,
-        SyncPlan? plan,
-        String? error,
-        bool offline,
-      })> checkGitHubBackup(
-    GitHubBackupConfig config,
-    String token,
-  ) async {
+    ({
+      RemoteBackup? remote,
+      RemoteCommit? remoteCommit,
+      SyncPlan? plan,
+      String? error,
+      bool offline,
+    })
+  >
+  checkGitHubBackup(GitHubBackupConfig config, String token) async {
     final cleaned = config.normalized();
     final reason = cleaned.validate();
     if (reason != null) {
@@ -1526,9 +1573,14 @@ class AppController extends ChangeNotifier {
     }
 
     try {
-      final remote = await gitHub.readBackup(config: cleaned, token: token.trim());
-      final remoteCommit =
-          await gitHub.latestCommit(config: cleaned, token: token.trim());
+      final remote = await gitHub.readBackup(
+        config: cleaned,
+        token: token.trim(),
+      );
+      final remoteCommit = await gitHub.latestCommit(
+        config: cleaned,
+        token: token.trim(),
+      );
       final local = workspace.buildStoreFile();
       final plan = analyzeSync(
         local: local,
@@ -1540,7 +1592,6 @@ class AppController extends ChangeNotifier {
         // 需求④（ADR-093）：云端**此刻**那一次提交的码。它跟上次同步记账里那一个
         // 一致，就说明这中间没有第三方动过云端，本机可以直接覆盖上去。
         remoteCommitSha: remoteCommit?.sha ?? '',
-        localDeviceLabel: thisDevice,
       );
       return (
         remote: remote,
@@ -1853,9 +1904,10 @@ class AppController extends ChangeNotifier {
       if (!announce && cloudHasRecords) {
         pendingStartupSync = StartupSyncRequest(
           diff: diffStores(base: remoteStore, target: local),
-          message: '云端备份里有 ${liveRecordCount(remoteStore)} 条记录，'
-              '$thisDevice上一个字都还没有。可以先把云端那份取回来，'
-              '取回之后两边就是同一份了。',
+          notice: StartupSyncNotice(
+            StartupSyncNoticeKind.cloudBackupLocalEmpty,
+            remoteRecordCount: liveRecordCount(remoteStore),
+          ),
           pullOnly: true,
           cloudStore: remoteStore,
           localStore: local,
@@ -1933,12 +1985,15 @@ class AppController extends ChangeNotifier {
           // （需求④⑤）。这扇面板的两个按钮都会改数据，所以点空白关不掉。
           pendingStartupSync = StartupSyncRequest(
             diff: diff,
-            message: '云端数据已经不是上次同步过的那一次提交，提交码对不上，'
-                '$thisDevice上也有改动。请选择保留哪一边的数据。',
+            notice: const StartupSyncNotice(
+              StartupSyncNoticeKind.cloudNotLastSyncedLocalChanged,
+            ),
             cloudStore: remoteStore,
             localStore: local,
             cloudCommit: shortSha(check.remoteCommit?.sha ?? ''),
-            localCommit: shortSha(storage.readSyncRecord()?.localCommitSha ?? ''),
+            localCommit: shortSha(
+              storage.readSyncRecord()?.localCommitSha ?? '',
+            ),
           );
         }
         // 停在"等你决定"：黄胶囊把这件事摆在右上角（需求：不传也要说一声）。
@@ -1958,13 +2013,17 @@ class AppController extends ChangeNotifier {
           // 返回键 = 没选 = 一个字节没动，只把黄胶囊留在原处。
           pendingStartupSync = StartupSyncRequest(
             diff: choiceDiff,
-            message: plan.action == SyncAction.pull
-                ? '云端数据比$thisDevice新，提交码对不上。请选择保留哪一边的数据。'
-                : '云端和$thisDevice都改过，提交码对不上。请选择保留哪一边的数据。',
+            notice: StartupSyncNotice(
+              plan.action == SyncAction.pull
+                  ? StartupSyncNoticeKind.cloudNewer
+                  : StartupSyncNoticeKind.bothChanged,
+            ),
             cloudStore: remoteForChoice,
             localStore: local,
             cloudCommit: shortSha(check.remoteCommit?.sha ?? ''),
-            localCommit: shortSha(storage.readSyncRecord()?.localCommitSha ?? ''),
+            localCommit: shortSha(
+              storage.readSyncRecord()?.localCommitSha ?? '',
+            ),
           );
         }
         // 编辑路上（announce）刻意**不替用户拉**：拉下来会覆盖手上这份，
@@ -2131,13 +2190,18 @@ class AppController extends ChangeNotifier {
     if (token.trim().isEmpty) return PushOutcome.failure('还没填 Token');
 
     try {
-      final remote = await gitHub.readBackup(config: cleaned, token: token.trim());
+      final remote = await gitHub.readBackup(
+        config: cleaned,
+        token: token.trim(),
+      );
       // 提交码是**那一次提交**的码，不是内容 sha —— `RemoteBackup.sha` 答的是
       // "内容一不一样"，只有提交码答得上来"是不是同一次上传"（ADR-089）。
       // 空仓库 / 这个分支还没有提交时它是 null（客户端对 404、409 都回 null），
       // 于是提交码为空、`commitCodeMatches` 判"对不上"，照旧走正常那条路。
-      final remoteCommit =
-          await gitHub.latestCommit(config: cleaned, token: token.trim());
+      final remoteCommit = await gitHub.latestCommit(
+        config: cleaned,
+        token: token.trim(),
+      );
       final local = workspace.buildStoreFile();
       final plan = analyzeSync(
         local: local,
@@ -2149,7 +2213,6 @@ class AppController extends ChangeNotifier {
         // 与自动同步同一套判定（Q-4：手动页本质是自动推送的手动版）：
         // 提交码对得上就直接覆盖，不再要第二次确认。
         remoteCommitSha: remoteCommit?.sha ?? '',
-        localDeviceLabel: thisDevice,
       );
 
       if (plan.action == SyncAction.noChange) {
@@ -2166,11 +2229,12 @@ class AppController extends ChangeNotifier {
       }
       if (plan.action == SyncAction.localEmpty) {
         return PushOutcome.failure(
-          '${plan.message}\n\n'
-          '为避免误覆盖远程数据，这里不再继续：请先$thisDevice上恢复数据，或者到远程把备份保存下来。',
+          plan.message,
+          notice: PushReceiptNotice.githubLocalEmpty,
         );
       }
-      if (plan.action == SyncAction.pull || plan.action == SyncAction.bothChanged) {
+      if (plan.action == SyncAction.pull ||
+          plan.action == SyncAction.bothChanged) {
         if (!overrideRemoteChanges) {
           return PushOutcome.failure(
             '${plan.message}\n\n'
@@ -2224,10 +2288,11 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return PushOutcome.written(
         commitSha: written.commitSha,
-        message: '已推送：${liveRecordCount(local)} 条记录 · ${formatStamp(now)}\n'
+        notice: PushReceiptNotice.githubWritten,
+        message:
+            '已推送：${liveRecordCount(local)} 条记录 · ${formatStamp(now)}\n'
             '那一次上传的提交码：${shortSha(written.commitSha)}\n'
-            '远程路径：${cleaned.path}，分支 ${cleaned.branch}\n'
-            '提交码是"同一次上传"的凭证：$anotherDevice上读到同一个码，就是同一份。',
+            '远程路径：${cleaned.path}，分支 ${cleaned.branch}',
       );
     } on GitHubBackupException catch (error) {
       return PushOutcome.failure('推送失败：${error.message}');
@@ -2242,20 +2307,23 @@ class AppController extends ChangeNotifier {
   /// **条数与时间**，点过确认，才允许调用 [pullGitHubBackup]。
   /// [commit] 是远程此刻那一次提交 —— 预览框里要摆出提交码，
   /// 用户才知道这次拉的是哪一次上传。
-  Future<({RemoteBackup? remote, RemoteCommit? commit, String? error})> previewGitHubPull(
-    GitHubBackupConfig config,
-    String token,
-  ) async {
+  Future<({RemoteBackup? remote, RemoteCommit? commit, String? error})>
+  previewGitHubPull(GitHubBackupConfig config, String token) async {
     final cleaned = config.normalized();
     final reason = cleaned.validate();
     if (reason != null) return (remote: null, commit: null, error: reason);
     if (!cleaned.enabled) {
       return (remote: null, commit: null, error: _gitHubDisabledMessage);
     }
-    if (token.trim().isEmpty) return (remote: null, commit: null, error: '还没填 Token');
+    if (token.trim().isEmpty) {
+      return (remote: null, commit: null, error: '还没填 Token');
+    }
 
     try {
-      final remote = await gitHub.readBackup(config: cleaned, token: token.trim());
+      final remote = await gitHub.readBackup(
+        config: cleaned,
+        token: token.trim(),
+      );
       if (remote == null) {
         return (remote: null, commit: null, error: '远程还没有这份备份，先推送一次');
       }
@@ -2269,7 +2337,10 @@ class AppController extends ChangeNotifier {
           error: '远程备份是 0 条记录，不算可用备份，不能用它覆盖本地。',
         );
       }
-      final commit = await gitHub.latestCommit(config: cleaned, token: token.trim());
+      final commit = await gitHub.latestCommit(
+        config: cleaned,
+        token: token.trim(),
+      );
       return (remote: remote, commit: commit, error: null);
     } on GitHubBackupException catch (error) {
       return (remote: null, commit: null, error: error.message);
@@ -2287,7 +2358,9 @@ class AppController extends ChangeNotifier {
     String token,
   ) async {
     final preview = await previewGitHubPull(config, token);
-    if (preview.remote == null) return (ok: false, message: preview.error ?? '读取远程失败');
+    if (preview.remote == null) {
+      return (ok: false, message: preview.error ?? '读取远程失败');
+    }
 
     final remote = preview.remote!;
     final store = remote.payload!.store;
@@ -2313,7 +2386,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     return (
       ok: true,
-      message: '已拉取远程备份：$count 条记录 · ${formatStamp(remote.savedAt)}\n'
+      message:
+          '已拉取远程备份：$count 条记录 · ${formatStamp(remote.savedAt)}\n'
           '那一次上传的提交码：${shortSha(commit?.sha ?? '')}\n'
           '拉取之前的本地数据已先轮转进备份，可在「备份与恢复」里退回。',
     );
@@ -2321,11 +2395,11 @@ class AppController extends ChangeNotifier {
 
   // ------------------------------------------------- 服务器同步（自建服务）
 
-  static const String _serverDisabledMessage =
-      '服务器同步的开关还没打开，请先在这一页打开「启用服务器同步」';
+  static const String _serverDisabledMessage = '服务器同步的开关还没打开，请先在这一页打开「启用服务器同步」';
 
   /// 读服务器同步的配置：非敏感部分在偏好里，Token 从安全存储取。
-  Future<({ServerBackupConfig config, String token})> readServerBackupConfig() async {
+  Future<({ServerBackupConfig config, String token})>
+  readServerBackupConfig() async {
     final token = await serverStore.readToken();
     return (
       config: ServerBackupConfig(
@@ -2347,7 +2421,8 @@ class AppController extends ChangeNotifier {
   ) async {
     final cleaned = config.normalized();
     final old = prefs;
-    final moved = cleaned.baseUrl != old.serverSyncBaseUrl ||
+    final moved =
+        cleaned.baseUrl != old.serverSyncBaseUrl ||
         cleaned.fingerprint != old.serverSyncFingerprint;
 
     try {
@@ -2355,7 +2430,9 @@ class AppController extends ChangeNotifier {
         prefs.copyWith(
           serverSyncEnabled: cleaned.enabled,
           // 两条同步只能开一条：开这条就把 GitHub 那条关掉（仓库、Token、记账都保留）。
-          githubBackupEnabled: cleaned.enabled ? false : prefs.githubBackupEnabled,
+          githubBackupEnabled: cleaned.enabled
+              ? false
+              : prefs.githubBackupEnabled,
           serverSyncBaseUrl: cleaned.baseUrl,
           serverSyncFingerprint: cleaned.fingerprint,
         ),
@@ -2403,13 +2480,15 @@ class AppController extends ChangeNotifier {
       if (meta == null) {
         return (
           ok: true,
-          message: '连上了 ${cleaned.displayHost}，服务器上还没有备份；'
+          message:
+              '连上了 ${cleaned.displayHost}，服务器上还没有备份；'
               '第一次「推送」会在那儿建一份。\n\n还没保存：按右上角「保存」才会写入',
         );
       }
       return (
         ok: true,
-        message: '连上了 ${cleaned.displayHost}。\n'
+        message:
+            '连上了 ${cleaned.displayHost}。\n'
             '服务器上：上传编号 ${meta.revision} · ${meta.recordCount} 条 · '
             '${formatStamp(meta.savedAt)}\n\n还没保存：按右上角「保存」才会写入',
       );
@@ -2421,20 +2500,23 @@ class AppController extends ChangeNotifier {
   }
 
   /// 判定"相对服务器现在该做什么"（**只读**：不写数据、不写记账）。
-  Future<({SyncPlan? plan, RemoteBackup? remote, String? error})> checkServerBackup(
-    ServerBackupConfig config,
-    String token,
-  ) async {
+  Future<({SyncPlan? plan, RemoteBackup? remote, String? error})>
+  checkServerBackup(ServerBackupConfig config, String token) async {
     final cleaned = config.normalized();
     final reason = cleaned.validate();
     if (reason != null) return (plan: null, remote: null, error: reason);
     if (!cleaned.enabled) {
       return (plan: null, remote: null, error: _serverDisabledMessage);
     }
-    if (token.trim().isEmpty) return (plan: null, remote: null, error: '还没填服务器 Token');
+    if (token.trim().isEmpty) {
+      return (plan: null, remote: null, error: '还没填服务器 Token');
+    }
 
     try {
-      final remote = await server.readBackup(config: cleaned, token: token.trim());
+      final remote = await server.readBackup(
+        config: cleaned,
+        token: token.trim(),
+      );
       final local = workspace.buildStoreFile();
       final record = storage.readServerSyncRecord();
       final plan = analyzeSync(
@@ -2443,7 +2525,6 @@ class AppController extends ChangeNotifier {
         remote: remote,
         lastSync: record,
         remoteCommitSha: remote?.commitSha ?? '',
-        localDeviceLabel: thisDevice,
       );
       return (plan: plan, remote: remote, error: null);
     } on ServerBackupException catch (error) {
@@ -2465,7 +2546,10 @@ class AppController extends ChangeNotifier {
     if (token.trim().isEmpty) return (remote: null, error: '还没填服务器 Token');
 
     try {
-      final remote = await server.readBackup(config: cleaned, token: token.trim());
+      final remote = await server.readBackup(
+        config: cleaned,
+        token: token.trim(),
+      );
       if (remote == null) {
         return (remote: null, error: '服务器上还没有这份备份，先推送一次');
       }
@@ -2473,10 +2557,7 @@ class AppController extends ChangeNotifier {
         return (remote: null, error: '服务器上的备份读不出 Guide Line 数据');
       }
       if (liveRecordCount(remote.payload!.store) == 0) {
-        return (
-          remote: null,
-          error: '服务器上的备份是 0 条记录，不算可用备份，不能用它覆盖本地。',
-        );
+        return (remote: null, error: '服务器上的备份是 0 条记录，不算可用备份，不能用它覆盖本地。');
       }
       return (remote: remote, error: null);
     } on ServerBackupException catch (error) {
@@ -2502,7 +2583,10 @@ class AppController extends ChangeNotifier {
     if (token.trim().isEmpty) return PushOutcome.failure('还没填服务器 Token');
 
     try {
-      final remote = await server.readBackup(config: cleaned, token: token.trim());
+      final remote = await server.readBackup(
+        config: cleaned,
+        token: token.trim(),
+      );
       final local = workspace.buildStoreFile();
       final record = storage.readServerSyncRecord();
       final plan = analyzeSync(
@@ -2511,7 +2595,6 @@ class AppController extends ChangeNotifier {
         remote: remote,
         lastSync: record,
         remoteCommitSha: remote?.commitSha ?? '',
-        localDeviceLabel: thisDevice,
       );
 
       if (plan.action == SyncAction.noChange) {
@@ -2519,15 +2602,14 @@ class AppController extends ChangeNotifier {
       }
       if (plan.action == SyncAction.localEmpty) {
         return PushOutcome.failure(
-          '${plan.message}\n\n'
-          '为避免误覆盖服务器上的备份，这里不再继续：请先$thisDevice上恢复数据。',
+          plan.message,
+          notice: PushReceiptNotice.serverLocalEmpty,
         );
       }
-      if ((plan.action == SyncAction.pull || plan.action == SyncAction.bothChanged) &&
+      if ((plan.action == SyncAction.pull ||
+              plan.action == SyncAction.bothChanged) &&
           !overrideRemoteChanges) {
-        return PushOutcome.failure(
-          '${plan.message}\n\n要覆盖服务器上的备份，请再点一次「推送」。',
-        );
+        return PushOutcome.failure('${plan.message}\n\n要覆盖服务器上的备份，请再点一次「推送」。');
       }
 
       final now = Ids.nowMillis();
@@ -2556,7 +2638,8 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return PushOutcome.written(
         commitSha: written.commitSha,
-        message: '已推送：${liveRecordCount(local)} 条记录 · ${formatStamp(now)}\n'
+        message:
+            '已推送：${liveRecordCount(local)} 条记录 · ${formatStamp(now)}\n'
             '服务器上的上传编号：${written.commitSha}（每推一次 +1）\n'
             '地址：${cleaned.displayHost}',
       );
@@ -2585,7 +2668,8 @@ class AppController extends ChangeNotifier {
     if (!applied.ok) return (ok: false, message: '拉取失败：${applied.message}');
     return (
       ok: true,
-      message: '已拉取服务器备份：$count 条记录 · ${formatStamp(remote.savedAt)}\n'
+      message:
+          '已拉取服务器备份：$count 条记录 · ${formatStamp(remote.savedAt)}\n'
           '服务器上的上传编号：${remote.commitSha}\n'
           '拉取之前的本地数据已先轮转进备份，可在「备份与恢复」里退回。',
     );
@@ -2668,7 +2752,8 @@ class AppController extends ChangeNotifier {
   }
 
   /// 服务器配置 + Token：**一次会话只读一次安全存储**，配置变了就作废。
-  Future<({ServerBackupConfig config, String token})?> _autoServerConfig() async {
+  Future<({ServerBackupConfig config, String token})?>
+  _autoServerConfig() async {
     if (!prefs.serverSyncEnabled) return null;
     final cache = _serverConfigCache;
     if (cache != null &&
@@ -2902,10 +2987,7 @@ class AppController extends ChangeNotifier {
     if (!result.ok) {
       if (result.message.contains('覆盖服务器')) {
         _setServerAutoSync(
-          AutoSyncState.blocked(
-            label: '服务器有更新',
-            reason: result.message,
-          ),
+          AutoSyncState.blocked(label: '服务器有更新', reason: result.message),
         );
       } else {
         _setServerAutoSync(AutoSyncState.failed(result.message));
@@ -2930,16 +3012,16 @@ class AppController extends ChangeNotifier {
     );
     final remoteStore = remote?.payload?.store;
     if (remoteStore == null) {
-      _setServerAutoSync(
-        const AutoSyncState.failed('服务器上有备份，但读不出内容，这次没有动本机'),
-      );
+      _setServerAutoSync(const AutoSyncState.failed('服务器上有备份，但读不出内容，这次没有动本机'));
       return;
     }
     final local = workspace.buildStoreFile();
     pendingServerSync = StartupSyncRequest(
       diff: diffStores(base: remoteStore, target: local),
-      message: '服务器上有 ${liveRecordCount(remoteStore)} 条记录，'
-          '这台设备上一个字都还没有。可以先把服务器那份取回来。',
+      notice: StartupSyncNotice(
+        StartupSyncNoticeKind.serverBackupLocalEmpty,
+        remoteRecordCount: liveRecordCount(remoteStore),
+      ),
       pullOnly: true,
       cloudStore: remoteStore,
       localStore: local,
@@ -2960,19 +3042,18 @@ class AppController extends ChangeNotifier {
     ServerMeta meta, {
     RemoteBackup? remote,
   }) async {
-    final fetched = remote ??
+    final fetched =
+        remote ??
         await server.readBackup(config: saved.config, token: saved.token);
     final remoteStore = fetched?.payload?.store;
     if (remoteStore == null) {
-      _setServerAutoSync(
-        const AutoSyncState.failed('服务器上有新版本，但读不出内容，这次没有动本机'),
-      );
+      _setServerAutoSync(const AutoSyncState.failed('服务器上有新版本，但读不出内容，这次没有动本机'));
       return;
     }
     final local = workspace.buildStoreFile();
     pendingServerSync = StartupSyncRequest(
       diff: diffStores(base: remoteStore, target: local),
-      message: '服务器和这台设备都改过，请选择保留哪一边的数据。',
+      notice: const StartupSyncNotice(StartupSyncNoticeKind.serverChanged),
       cloudStore: remoteStore,
       localStore: local,
       cloudCommit: '${meta.revision}',
@@ -3093,7 +3174,9 @@ class AppController extends ChangeNotifier {
   ///   · 抽签放在这里而不是灵感页：灵感页会被反复重建，在那儿抽等于
   ///     "每进一次换一句"，晃眼而且像看错了。
   void rollEmptyBoxLine() {
-    updatePrefs(prefs.copyWith(emptyBoxSeed: DateTime.now().microsecondsSinceEpoch));
+    updatePrefs(
+      prefs.copyWith(emptyBoxSeed: DateTime.now().microsecondsSinceEpoch),
+    );
   }
 
   /// 启动告警：把加载报告翻译成人能看懂的话。
@@ -3113,7 +3196,9 @@ class AppController extends ChangeNotifier {
       warnings.add('主数据文件损坏，已从备份自动恢复');
     }
     if (report.quarantinedPaths.isNotEmpty) {
-      warnings.add('检测到损坏文件，已隔离保留现场且未覆盖原文件：${report.quarantinedPaths.length} 个');
+      warnings.add(
+        '检测到损坏文件，已隔离保留现场且未覆盖原文件：${report.quarantinedPaths.length} 个',
+      );
     }
     if (report.issues.errors.isNotEmpty) {
       warnings.add('解析时发现 ${report.issues.errors.length} 处问题，已按数据契约降级处理');
@@ -3134,27 +3219,40 @@ class AppController extends ChangeNotifier {
 ///     于是把上一次的号说成这一次的（绿胶囊撒谎）。
 ///
 /// 所以把"写没写"单独摆出来，让调用方没法忽略它。
+/// 某几种推送结局还需要界面按端补上设备称呼。
+///
+/// 共享控制器只给出是哪一种结局；句子由各端 `UiCopy` 生成。
+enum PushReceiptNotice { githubWritten, githubLocalEmpty, serverLocalEmpty }
+
 class PushOutcome {
   const PushOutcome._({
     required this.ok,
     required this.wrote,
     required this.message,
     this.commitSha = '',
+    this.notice,
   });
 
   /// 没成：网络、Token、权限、本机 0 条、需要用户二次确认……
-  const PushOutcome.failure(String message)
-      : this._(ok: false, wrote: false, message: message);
+  const PushOutcome.failure(String message, {PushReceiptNotice? notice})
+    : this._(ok: false, wrote: false, message: message, notice: notice);
 
   /// 成了，但远程**一个字都没改**（两边本来就是同一份）。
   const PushOutcome.unchanged(String message)
-      : this._(ok: true, wrote: false, message: message);
+    : this._(ok: true, wrote: false, message: message);
 
   /// 真写了一次提交。[commitSha] 就是**这一次**的提交码。
   const PushOutcome.written({
     required String commitSha,
     required String message,
-  }) : this._(ok: true, wrote: true, message: message, commitSha: commitSha);
+    PushReceiptNotice? notice,
+  }) : this._(
+         ok: true,
+         wrote: true,
+         message: message,
+         commitSha: commitSha,
+         notice: notice,
+       );
 
   /// 这一趟有没有失败。
   final bool ok;
@@ -3167,6 +3265,9 @@ class PushOutcome {
 
   /// 这一次上传的提交码；没写就是**空串**（不是"未知"，是"这次没有"）。
   final String commitSha;
+
+  /// 非空时，[message] 只是不含设备称呼的事实正文，界面要按此补全。
+  final PushReceiptNotice? notice;
 }
 
 /// 把「推开一个页面 / 回到外壳」翻译成存储层的编辑会话。
@@ -3206,10 +3307,12 @@ class _EditSessionObserver extends NavigatorObserver {
       _enter(route, previousRoute);
 
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _leave(route);
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _leave(route);
 
   @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _leave(route);
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _leave(route);
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {

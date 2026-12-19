@@ -57,59 +57,56 @@ void main() {
   });
 
   Project project(String id, {String title = '指南线'}) => Project(
-        id: id,
-        title: title,
-        purpose: '目的',
-        implementation: '实现',
-        date: '2026-09-30',
-        status: NodeStatus.pending,
-        archived: false,
-        parentProjectId: null,
-        order: 1000,
-        completedAt: null,
-        createdAt: now,
-        updatedAt: now,
-        deleted: false,
-      );
+    id: id,
+    title: title,
+    purpose: '目的',
+    implementation: '实现',
+    date: '2026-09-30',
+    status: NodeStatus.pending,
+    archived: false,
+    parentProjectId: null,
+    order: 1000,
+    completedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    deleted: false,
+  );
 
   StoreFile storeWith({required int savedAt, int projects = 1}) => StoreFile(
-        savedAt: savedAt,
-        documents: <DocName, Document>{
-          for (final name in DocName.values) name: Document.empty(name),
-          DocName.projects: Document(
-            name: DocName.projects,
-            items: <Entity>[for (var i = 0; i < projects; i++) project('p$i')],
-          ),
-        },
-      );
+    savedAt: savedAt,
+    documents: <DocName, Document>{
+      for (final name in DocName.values) name: Document.empty(name),
+      DocName.projects: Document(
+        name: DocName.projects,
+        items: <Entity>[for (var i = 0; i < projects; i++) project('p$i')],
+      ),
+    },
+  );
 
   /// 远程那一份：走与真实推送完全相同的编码，免得验的是"我以为的形状"。
   RemoteBackup remoteOf(StoreFile store) => RemoteBackup.fromBytes(
-        path: GitHubBackupConfig.defaultPath,
-        sha: 'sha-remote',
-        bytes: ExportCodec.encode(store, exportedAt: store.savedAt),
-      );
+    path: GitHubBackupConfig.defaultPath,
+    sha: 'sha-remote',
+    bytes: ExportCodec.encode(store, exportedAt: store.savedAt),
+  );
 
-  Future<AppController> boot(
-    _FakeGateway gateway, {
-    bool isDesktopOverride = true,
-  }) =>
-      AppController.bootstrap(
-        dataDirectoryOverride: tempDir,
-        gitHubGateway: gateway,
-        gitHubCredentials: _FakeCredentials('ghp_token'),
-        isDesktopOverride: isDesktopOverride,
-      );
+  Future<AppController> boot(_FakeGateway gateway) => AppController.bootstrap(
+    dataDirectoryOverride: tempDir,
+    gitHubGateway: gateway,
+    gitHubCredentials: _FakeCredentials('ghp_token'),
+  );
 
   Future<AppController> bootWith({
     required _FakeGateway gateway,
     required StoreFile local,
     required SyncRecord? record,
     bool enabled = true,
-    bool isDesktopOverride = true,
   }) async {
-    final app = await boot(gateway, isDesktopOverride: isDesktopOverride);
-    await app.saveGitHubBackupConfig(configured.copyWith(enabled: enabled), 'ghp_token');
+    final app = await boot(gateway);
+    await app.saveGitHubBackupConfig(
+      configured.copyWith(enabled: enabled),
+      'ghp_token',
+    );
     if (record != null) app.storage.writeSyncRecord(record);
     expect(app.applyImport(local), isNull, reason: '种一份本机数据');
     return app;
@@ -142,11 +139,7 @@ void main() {
 
       final record = app.readGitHubSyncRecord()!;
       expect(record.localSha, expected, reason: '补上了本机指纹');
-      expect(
-        record.syncedAt,
-        now - 30000,
-        reason: '这不是一次新的同步，时刻不许动',
-      );
+      expect(record.syncedAt, now - 30000, reason: '这不是一次新的同步，时刻不许动');
       expect(record.recordCount, 2, reason: '条数不许动');
       expect(record.commitSha, 'commit-old', reason: '云端那一次提交没变');
       expect(gateway.writeCount, 0, reason: '内容相同，绝不该往云端写');
@@ -174,8 +167,11 @@ void main() {
 
       await app.autoSyncAfterHome();
 
-      expect(app.readGitHubSyncRecord()!.localCommitSha, 'commit-old',
-          reason: '本机跟着的就是刚读到的这一次提交 —— 下排必须跟着刷新');
+      expect(
+        app.readGitHubSyncRecord()!.localCommitSha,
+        'commit-old',
+        reason: '本机跟着的就是刚读到的这一次提交 —— 下排必须跟着刷新',
+      );
       expect(gateway.writeCount, 0, reason: '内容相同，绝不该往云端写');
     });
 
@@ -244,8 +240,11 @@ void main() {
     });
   });
 
-  group('总开关关着', () {    test('一次网都不连，指示器也不出现', () async {
-      final gateway = _FakeGateway(remote: remoteOf(storeWith(savedAt: now - 60000)));
+  group('总开关关着', () {
+    test('一次网都不连，指示器也不出现', () async {
+      final gateway = _FakeGateway(
+        remote: remoteOf(storeWith(savedAt: now - 60000)),
+      );
       final app = await bootWith(
         gateway: gateway,
         local: storeWith(savedAt: now, projects: 2),
@@ -397,11 +396,7 @@ void main() {
 
       expect(app.pendingAutoPushDiff, isNull);
       expect(gateway.writeCount, 0);
-      expect(
-        app.autoSync.phase,
-        AutoSyncPhase.idle,
-        reason: '这是用户选的，不是"没能上传"',
-      );
+      expect(app.autoSync.phase, AutoSyncPhase.idle, reason: '这是用户选的，不是"没能上传"');
     });
 
     test('记录一条不差（只是时间戳被顶新）：不传，直接回静默', () async {
@@ -501,11 +496,7 @@ void main() {
         contains('本机当前没有记录'),
         reason: '读坏了也会显示成 0 条，所以只说明、不动手',
       );
-      expect(
-        app.pendingStartupSync,
-        isNull,
-        reason: '编辑路上摆的是"要不要推"，本机空没有可推的',
-      );
+      expect(app.pendingStartupSync, isNull, reason: '编辑路上摆的是"要不要推"，本机空没有可推的');
     });
 
     test('开机比对：摆一扇只给「使用云端数据」的面板（ADR-095 第 ② 条）', () async {
@@ -729,7 +720,11 @@ void main() {
       );
 
       app.storage.writeOfflineWarnedOn('2026-10-01');
-      expect(app.storage.readOfflineWarnedOn(), '2026-10-01', reason: '前置：先记上一天');
+      expect(
+        app.storage.readOfflineWarnedOn(),
+        '2026-10-01',
+        reason: '前置：先记上一天',
+      );
 
       // 一次成功的同步只该改"同步记账"那几个键
       app.storage.writeSyncRecord(
@@ -800,7 +795,7 @@ void main() {
 
       final request = app.pendingStartupSync;
       expect(request, isNotNull, reason: '对不上就摆面板（需求⑤）');
-      expect(request!.message, contains('云端数据比这台电脑新'));
+      expect(request!.notice.kind, StartupSyncNoticeKind.cloudNewer);
       expect(request.diff.removed, greaterThan(0), reason: '要能把"少掉的那几条"摆出来');
       expect(app.autoSync.phase, AutoSyncPhase.blocked);
       expect(app.autoSync.label, '云端有更新');
@@ -825,32 +820,11 @@ void main() {
       await app.startupSyncCheck();
 
       expect(app.pendingStartupSync, isNotNull);
-      expect(app.pendingStartupSync!.message, contains('云端和这台电脑都改过'));
-      expect(app.autoSync.label, '两边都改过');
-    });
-
-    test('手机端仍用原来的“这台手机”说法', () async {
-      final gateway = _FakeGateway(
-        remote: remoteOf(storeWith(savedAt: now + 1200000, projects: 3)),
-      );
-      final app = await bootWith(
-        gateway: gateway,
-        local: storeWith(savedAt: now, projects: 1),
-        record: SyncRecord(
-          syncedAt: now + 600000,
-          remoteSha: 'sha-remote',
-          recordCount: 3,
-          commitSha: 'commit-old',
-        ),
-        isDesktopOverride: false,
-      );
-
-      await app.startupSyncCheck();
-
       expect(
-        app.pendingStartupSync!.message,
-        contains('云端数据比这台手机新'),
+        app.pendingStartupSync!.notice.kind,
+        StartupSyncNoticeKind.bothChanged,
       );
+      expect(app.autoSync.label, '两边都改过');
     });
 
     test('点「覆盖云端数据」：推上去，收一个绿色胶囊', () async {
@@ -940,7 +914,11 @@ void main() {
       await app.startupSyncCheck();
 
       expect(app.autoSync.phase, AutoSyncPhase.offline);
-      expect(app.pendingStartupOfflineWarning, contains('连不上'), reason: '开机要主动说一句');
+      expect(
+        app.pendingStartupOfflineWarning,
+        contains('连不上'),
+        reason: '开机要主动说一句',
+      );
       expect(app.storage.readOfflineWarnedOn(), isEmpty, reason: '还没点掉，先不记账');
 
       app.ackStartupOfflineWarning();
@@ -1007,9 +985,7 @@ void main() {
     Future<NavigatorState> pushPage(WidgetTester tester, String label) async {
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
       navigator.push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => Scaffold(body: Text(label)),
-        ),
+        MaterialPageRoute<void>(builder: (_) => Scaffold(body: Text(label))),
       );
       await tester.pumpAndSettle();
       return navigator;
@@ -1148,10 +1124,7 @@ class _FakeGateway implements GitHubBackupGateway {
       // `network: true` 就是"这句错是连不上"的结构化标记（ADR-095 第 ⑤ 条）：
       // 以前这里只给一句中文，靠 `looksOffline` 认"连不上"三个字，
       // 改一个词就会把离线说成"这次真的失败"。
-      throw const GitHubBackupException(
-        '连不上 GitHub：检查网络或代理设置',
-        network: true,
-      );
+      throw const GitHubBackupException('连不上 GitHub：检查网络或代理设置', network: true);
     }
     return remote;
   }
@@ -1163,10 +1136,7 @@ class _FakeGateway implements GitHubBackupGateway {
   }) async {
     readCount += 1;
     if (failRead) {
-      throw const GitHubBackupException(
-        '连不上 GitHub：检查网络或代理设置',
-        network: true,
-      );
+      throw const GitHubBackupException('连不上 GitHub：检查网络或代理设置', network: true);
     }
     return commit;
   }

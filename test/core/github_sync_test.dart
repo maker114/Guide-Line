@@ -23,32 +23,32 @@ void main() {
   const int t2 = t1 + 3600000;
 
   Project project(String id) => Project(
-        id: id,
-        title: '指南线',
-        purpose: '目的',
-        implementation: '实现',
-        date: '2026-09-23',
-        status: NodeStatus.pending,
-        archived: false,
-        parentProjectId: null,
-        order: 1000,
-        completedAt: null,
-        createdAt: t1,
-        updatedAt: t1,
-        deleted: false,
-      );
+    id: id,
+    title: '指南线',
+    purpose: '目的',
+    implementation: '实现',
+    date: '2026-09-23',
+    status: NodeStatus.pending,
+    archived: false,
+    parentProjectId: null,
+    order: 1000,
+    completedAt: null,
+    createdAt: t1,
+    updatedAt: t1,
+    deleted: false,
+  );
 
   Inspiration inspiration(String id, {bool deleted = false}) => Inspiration(
-        id: id,
-        text: '速记优先',
-        projectId: null,
-        status: InspirationStatus.pending,
-        mergedInto: null,
-        mergedAt: null,
-        createdAt: t1,
-        updatedAt: t1,
-        deleted: deleted,
-      );
+    id: id,
+    text: '速记优先',
+    projectId: null,
+    status: InspirationStatus.pending,
+    mergedInto: null,
+    mergedAt: null,
+    createdAt: t1,
+    updatedAt: t1,
+    deleted: deleted,
+  );
 
   /// 一份"有东西"的数据：一个项目 + N 条灵感（可含墓碑）。
   StoreFile storeWith({
@@ -56,47 +56,62 @@ void main() {
     int projects = 1,
     int inspirations = 1,
     int tombstones = 0,
-  }) =>
-      StoreFile(
-        savedAt: savedAt,
-        documents: <DocName, Document>{
-          for (final name in DocName.values) name: Document.empty(name),
-          DocName.projects: Document(
-            name: DocName.projects,
-            items: <Entity>[for (var i = 0; i < projects; i++) project('p$i')],
-          ),
-          DocName.inspirations: Document(
-            name: DocName.inspirations,
-            items: <Entity>[
-              for (var i = 0; i < inspirations; i++) inspiration('i$i'),
-              for (var i = 0; i < tombstones; i++)
-                inspiration('dead$i', deleted: true),
-            ],
-          ),
-        },
-      );
+  }) => StoreFile(
+    savedAt: savedAt,
+    documents: <DocName, Document>{
+      for (final name in DocName.values) name: Document.empty(name),
+      DocName.projects: Document(
+        name: DocName.projects,
+        items: <Entity>[for (var i = 0; i < projects; i++) project('p$i')],
+      ),
+      DocName.inspirations: Document(
+        name: DocName.inspirations,
+        items: <Entity>[
+          for (var i = 0; i < inspirations; i++) inspiration('i$i'),
+          for (var i = 0; i < tombstones; i++)
+            inspiration('dead$i', deleted: true),
+        ],
+      ),
+    },
+  );
 
   /// 把一份数据做成"远程那一份"（走与真实推送完全相同的编码）。
-  RemoteBackup remoteOf(StoreFile store, {int? exportedAt, String sha = 'sha-1'}) =>
-      RemoteBackup.fromBytes(
-        path: 'backups/guideline-latest.json.gz',
-        sha: sha,
-        bytes: ExportCodec.encode(store, exportedAt: exportedAt ?? store.savedAt),
-      );
+  RemoteBackup remoteOf(
+    StoreFile store, {
+    int? exportedAt,
+    String sha = 'sha-1',
+  }) => RemoteBackup.fromBytes(
+    path: 'backups/guideline-latest.json.gz',
+    sha: sha,
+    bytes: ExportCodec.encode(store, exportedAt: exportedAt ?? store.savedAt),
+  );
 
   group('活记录条数（墓碑不算）', () {
     test('只数未删除的记录', () {
-      final store = storeWith(savedAt: t1, projects: 2, inspirations: 3, tombstones: 4);
+      final store = storeWith(
+        savedAt: t1,
+        projects: 2,
+        inspirations: 3,
+        tombstones: 4,
+      );
       expect(liveRecordCount(store), 5);
     });
 
     test('一份空数据是 0 条', () {
       expect(liveRecordCount(StoreFile.empty()), 0);
-      expect(liveRecordCount(storeWith(savedAt: t1, projects: 0, inspirations: 0)), 0);
+      expect(
+        liveRecordCount(storeWith(savedAt: t1, projects: 0, inspirations: 0)),
+        0,
+      );
     });
 
     test('按集合拆开的计数与总数对得上', () {
-      final store = storeWith(savedAt: t1, projects: 2, inspirations: 3, tombstones: 1);
+      final store = storeWith(
+        savedAt: t1,
+        projects: 2,
+        inspirations: 3,
+        tombstones: 1,
+      );
       final counts = liveCountsOf(store);
       expect(counts[DocName.projects], 2);
       expect(counts[DocName.inspirations], 3);
@@ -106,7 +121,9 @@ void main() {
 
   group('远程那一份解出来是什么', () {
     test('自家导出的能原样读回，条数与时间都对', () {
-      final remote = remoteOf(storeWith(savedAt: t1, projects: 1, inspirations: 2));
+      final remote = remoteOf(
+        storeWith(savedAt: t1, projects: 1, inspirations: 2),
+      );
       expect(remote.readable, isTrue);
       expect(remote.usable, isTrue);
       expect(remote.recordCount, 3);
@@ -252,7 +269,12 @@ void main() {
 
     test('本地只有墓碑也算空 → localEmpty（与条数判据同一把尺子）', () {
       final plan = analyzeSync(
-        local: storeWith(savedAt: t1, projects: 0, inspirations: 0, tombstones: 2),
+        local: storeWith(
+          savedAt: t1,
+          projects: 0,
+          inspirations: 0,
+          tombstones: 2,
+        ),
         localSavedAt: t1,
         remote: remoteOf(storeWith(savedAt: t1, projects: 3)),
         lastSync: null,
@@ -277,7 +299,11 @@ void main() {
 
   group('记账（SyncRecord）', () {
     test('写出去能原样读回来', () {
-      const record = SyncRecord(syncedAt: t1, remoteSha: 'abc123', recordCount: 7);
+      const record = SyncRecord(
+        syncedAt: t1,
+        remoteSha: 'abc123',
+        recordCount: 7,
+      );
       final back = SyncRecord.parse(record.toCanonicalText());
       expect(back, isNotNull);
       expect(back!.syncedAt, t1);
@@ -326,7 +352,11 @@ void main() {
       expect(text, contains('commitSha'));
       expect(SyncRecord.parse(text)!.commitSha, code);
 
-      const unknown = SyncRecord(syncedAt: t1, remoteSha: 'abc123', recordCount: 7);
+      const unknown = SyncRecord(
+        syncedAt: t1,
+        remoteSha: 'abc123',
+        recordCount: 7,
+      );
       expect(
         unknown.toCanonicalText(),
         isNot(contains('commitSha')),
@@ -339,11 +369,7 @@ void main() {
         '{"syncedAt":$t1,"remoteSha":"abc123","recordCount":7}',
       );
       expect(old, isNotNull, reason: '老记账必须照旧能读，不能被升级弄坏');
-      expect(
-        old!.commitSha,
-        '',
-        reason: '缺这一项 =未知，不许判成"双端版本不一致"',
-      );
+      expect(old!.commitSha, '', reason: '缺这一项 =未知，不许判成"双端版本不一致"');
     });
   });
 
@@ -401,7 +427,11 @@ void main() {
     });
 
     test('没有版本号就不缀那一段，不留一个孤零零的分隔号', () {
-      final message = commitMessageFor(nowMillis: t1, recordCount: 3, appVersion: '');
+      final message = commitMessageFor(
+        nowMillis: t1,
+        recordCount: 3,
+        appVersion: '',
+      );
       expect(message, isNot(contains('·')));
       expect(message, contains('3 条记录'));
     });
@@ -523,11 +553,7 @@ void main() {
       );
 
       expect(plan.action, SyncAction.push);
-      expect(
-        plan.trustedOverwrite,
-        isTrue,
-        reason: '这中间没人动过云端，本机直接覆盖上去（需求④）',
-      );
+      expect(plan.trustedOverwrite, isTrue, reason: '这中间没人动过云端，本机直接覆盖上去（需求④）');
       expect(plan.message, contains('云端仍是上次同步过的那一次提交'));
       expect(plan.message, contains('没有第三方改动'));
     });
@@ -607,11 +633,7 @@ void main() {
       );
 
       expect(plan.action, SyncAction.noChange);
-      expect(
-        plan.trustedOverwrite,
-        isFalse,
-        reason: '一字不差的提交只是给仓库添噪音',
-      );
+      expect(plan.trustedOverwrite, isFalse, reason: '一字不差的提交只是给仓库添噪音');
     });
 
     test('老记账没有提交码：不算对得上，回到老规矩', () {
@@ -679,20 +701,28 @@ void main() {
         commitCodeMatches(remoteCommitSha: 'abc', lastSyncedCommitSha: ''),
         isFalse,
       );
-      expect(commitCodeMatches(remoteCommitSha: '', lastSyncedCommitSha: 'abc'), isFalse);
+      expect(
+        commitCodeMatches(remoteCommitSha: '', lastSyncedCommitSha: 'abc'),
+        isFalse,
+      );
       expect(
         commitCodeMatches(remoteCommitSha: null, lastSyncedCommitSha: null),
         isFalse,
         reason: '"两边都不知道"不能说成"没被改过"',
       );
-      expect(commitCodeMatches(remoteCommitSha: 'abc', lastSyncedCommitSha: null), isFalse);
+      expect(
+        commitCodeMatches(remoteCommitSha: 'abc', lastSyncedCommitSha: null),
+        isFalse,
+      );
     });
   });
 
   group('连不上 GitHub 认不认得出（需求⑤ / ADR-095）', () {
     test('抛错方标了 network 的才算连不上', () {
       expect(
-        looksOffline(const GitHubBackupException('连不上 api.github.com', network: true)),
+        looksOffline(
+          const GitHubBackupException('连不上 api.github.com', network: true),
+        ),
         isTrue,
       );
       expect(
@@ -731,29 +761,23 @@ void main() {
     });
   });
 
-  group('本机称呼跟着端取词', () {
-    test('默认仍是手机端原话，电脑端由调用方传入', () {
+  group('同步判定只返回事实，不按端取设备称呼', () {
+    test('同内容不同时间戳：给出 notice 与条数，说明里不写设备称呼', () {
       final local = storeWith(savedAt: t2);
       final remote = remoteOf(storeWith(savedAt: t1), exportedAt: t1);
 
-      final phone = analyzeSync(
+      final plan = analyzeSync(
         local: local,
         localSavedAt: t2,
         remote: remote,
         lastSync: null,
       );
-      expect(phone.action, SyncAction.noChange);
-      expect(phone.message, startsWith('这台手机上的内容和云端是同一份'));
-
-      final desktop = analyzeSync(
-        local: local,
-        localSavedAt: t2,
-        remote: remote,
-        lastSync: null,
-        localDeviceLabel: '这台电脑',
-      );
-      expect(desktop.action, SyncAction.noChange);
-      expect(desktop.message, startsWith('这台电脑上的内容和云端是同一份'));
+      expect(plan.action, SyncAction.noChange);
+      expect(plan.notice, SyncPlanNotice.sameContentDifferentTimestamps);
+      expect(plan.recordCount, liveRecordCount(local));
+      expect(plan.message, startsWith('本机上的内容和云端是同一份'));
+      expect(plan.message, isNot(contains('这台手机')));
+      expect(plan.message, isNot(contains('这台电脑')));
     });
   });
 }

@@ -54,26 +54,22 @@ class AutoSyncState {
   /// 停多久由控制器管：`done` 摆 2 秒后自己回到 [idle]（需求②），
   /// 所以这里只是一个"此刻该显示什么"的快照，不含计时。
   const AutoSyncState.done(String commitSha)
-      : this._(phase: AutoSyncPhase.done, commitSha: commitSha);
+    : this._(phase: AutoSyncPhase.done, commitSha: commitSha);
 
   /// 这次没传，但不是失败：黄胶囊上写 [label]（要短，标题栏那一格很窄），
   /// [reason] 是点开看的**原话**。
   const AutoSyncState.blocked({required String label, required String reason})
-      : this._(phase: AutoSyncPhase.blocked, label: label, reason: reason);
+    : this._(phase: AutoSyncPhase.blocked, label: label, reason: reason);
 
   /// 连不上 GitHub：话固定是「GitHub 未连接」（需求⑤要求的就是这一句），
   /// [reason] 里放实际拿到的那句错（网络原话），点开看。
   const AutoSyncState.offline(String reason)
-      : this._(
-          phase: AutoSyncPhase.offline,
-          label: 'GitHub 未连接',
-          reason: reason,
-        );
+    : this._(phase: AutoSyncPhase.offline, label: 'GitHub 未连接', reason: reason);
 
   /// [reason] 是**原话**：直接把它摆给用户看，不改写成"同步失败"四个字 ——
   /// "两边都改过，没替你选"和"Token 不对"要用户做的事完全不同。
   const AutoSyncState.failed(String reason)
-      : this._(phase: AutoSyncPhase.failed, label: '未同步', reason: reason);
+    : this._(phase: AutoSyncPhase.failed, label: '未同步', reason: reason);
 
   final AutoSyncPhase phase;
 
@@ -104,7 +100,8 @@ class AutoSyncState {
   int get hashCode => Object.hash(phase, commitSha, label, reason);
 
   @override
-  String toString() => 'AutoSyncState(${phase.name}, commitSha: $commitSha, '
+  String toString() =>
+      'AutoSyncState(${phase.name}, commitSha: $commitSha, '
       'label: $label, reason: $reason)';
 }
 
@@ -113,10 +110,29 @@ class AutoSyncState {
 /// 它跟 [AutoSyncState] 不是一回事：那个说"右上角那一格现在画什么"，
 /// 这个说"有一扇面板等着用户选"。分开的理由是**同一时刻两件事都要在**：
 /// 面板摆在屏幕中央等选择，右上角那枚黄胶囊同时说明"现在跟云端对不上"。
+/// 启动时那扇面板为什么被摆出来 —— 只描述事实，不绑定某端措辞。
+enum StartupSyncNoticeKind {
+  cloudBackupLocalEmpty,
+  cloudNewer,
+  bothChanged,
+  cloudNotLastSyncedLocalChanged,
+  serverBackupLocalEmpty,
+  serverChanged,
+}
+
+class StartupSyncNotice {
+  const StartupSyncNotice(this.kind, {this.remoteRecordCount});
+
+  final StartupSyncNoticeKind kind;
+
+  /// 仅“远端有数据、本机为空”的两支用得到。
+  final int? remoteRecordCount;
+}
+
 class StartupSyncRequest {
   const StartupSyncRequest({
     required this.diff,
-    required this.message,
+    required this.notice,
     this.pullOnly = false,
     this.cloudStore,
     this.localStore,
@@ -127,8 +143,8 @@ class StartupSyncRequest {
   /// 摆给用户看的差异（面板里那些行）。
   final StoreDiff diff;
 
-  /// 面板顶上那句"为什么摆这个"。
-  final String message;
+  /// 面板顶上那句“为什么摆这个”的事实来源；各端界面按 [notice] 取词。
+  final StartupSyncNotice notice;
 
   /// 这一扇**只给「使用云端数据」一个按钮**（ADR-095 第 ② 条）。
   ///
@@ -152,7 +168,7 @@ class StartupSyncRequest {
   @override
   String toString() =>
       'StartupSyncRequest(${diff.added}+/${diff.removed}-/${diff.modified}~, '
-      '${pullOnly ? '只可拉取' : '可推可拉'}, $message)';
+      '${pullOnly ? '只可拉取' : '可推可拉'}, ${notice.kind.name})';
 }
 
 /// 「回到主页自动同步」停在"要不要把这份推上去"时攒下的待办。

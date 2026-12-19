@@ -34,11 +34,7 @@ void main() {
     }
   });
 
-  AppController controllerWith(
-    AppStorage storage, {
-    ShareFileHook? shareFile,
-    bool? isDesktopOverride,
-  }) {
+  AppController controllerWith(AppStorage storage, {ShareFileHook? shareFile}) {
     final report = storage.load();
     return AppController(
       storage: storage,
@@ -46,7 +42,6 @@ void main() {
       dataDirectory: tempDir,
       startupWarnings: const <String>[],
       shareFile: shareFile,
-      isDesktopOverride: isDesktopOverride,
     );
   }
 
@@ -86,11 +81,7 @@ void main() {
     expect(error, isNotNull);
     expect(error, contains('保存失败'));
     expect(error, contains('没有写入磁盘'));
-    expect(
-      app.ws.liveProjects,
-      isEmpty,
-      reason: '内存必须回滚 —— 界面不能显示一个磁盘上不存在的状态',
-    );
+    expect(app.ws.liveProjects, isEmpty, reason: '内存必须回滚 —— 界面不能显示一个磁盘上不存在的状态');
   });
 
   test('写盘失败不会污染后续操作：退回去之后仍能继续用', () {
@@ -112,7 +103,6 @@ void main() {
       var shareCalls = 0;
       final app = controllerWith(
         storage,
-        isDesktopOverride: true,
         shareFile: (path, {required text, required subject}) async {
           shareCalls += 1;
           return false; // 用户在分享面板上取消了
@@ -124,26 +114,11 @@ void main() {
 
       expect(shareCalls, 1, reason: '确实走过分享这一步');
       expect(result.ok, isTrue, reason: '写文件本身成功了，不该报成失败');
-      expect(result.message, contains('应用私有目录'));
-      expect(result.message, contains('没有离开这台电脑'));
-      expect(result.message, contains('不会销账'));
+      expect(result.status, ExportShareStatus.stayedLocal);
+      expect(result.fileName, isNotNull);
       expect(storage.listExports(), isNotEmpty, reason: '文件仍然写进了私有目录');
       expect(app.lastExportedAt, isNull, reason: '没分享出去就不记账');
       expect(app.exportOverdue, isTrue, reason: '「该导出了」必须继续挂着');
-    });
-
-    test('手机端取消分享：仍用原来的“没有离开手机”', () async {
-      final storage = AppStorage(AppPaths(tempDir));
-      final app = controllerWith(
-        storage,
-        isDesktopOverride: false,
-        shareFile: (path, {required text, required subject}) async => false,
-      );
-
-      final result = await app.exportAndShare();
-
-      expect(result.message, contains('没有离开手机'));
-      expect(result.message, isNot(contains('电脑')));
     });
 
     test('真的分享出去：记下时间，提醒销账', () async {
@@ -156,7 +131,8 @@ void main() {
       final result = await app.exportAndShare();
 
       expect(result.ok, isTrue);
-      expect(result.message, contains('已导出并分享'));
+      expect(result.status, ExportShareStatus.shared);
+      expect(result.fileName, isNotNull);
       expect(app.lastExportedAt, isNotNull);
       expect(app.exportOverdue, isFalse, reason: '刚分享成功，7 天提醒从头算');
     });
@@ -168,7 +144,9 @@ void main() {
       storage.save(StoreFile.empty(), nowMillis: _day);
       // 造一份"上一份"备份，再把主文件弄坏
       storage.save(StoreFile.empty(), nowMillis: _day + 1, forceRotate: true);
-      storage.savePrefs(UiPrefs.empty.copyWith(lastExportedAt: Ids.nowMillis()));
+      storage.savePrefs(
+        UiPrefs.empty.copyWith(lastExportedAt: Ids.nowMillis()),
+      );
       expect(storage.listBackups(), isNotEmpty, reason: '先得有能恢复的备份');
       storage.paths.storeFile.writeAsStringSync('{"broken": ');
 
@@ -179,7 +157,9 @@ void main() {
     });
 
     test('一切正常时不动导出提醒', () async {
-      final app0 = await AppController.bootstrap(dataDirectoryOverride: tempDir);
+      final app0 = await AppController.bootstrap(
+        dataDirectoryOverride: tempDir,
+      );
       app0.run(() => app0.ws.markExported(Ids.nowMillis()));
 
       final app = await AppController.bootstrap(dataDirectoryOverride: tempDir);
@@ -226,11 +206,7 @@ void main() {
 
       final error = app.snapshotBackupNow();
 
-      expect(
-        error,
-        isNotNull,
-        reason: '一条备份都没写出来还说"已备份"，就是在骗用户',
-      );
+      expect(error, isNotNull, reason: '一条备份都没写出来还说"已备份"，就是在骗用户');
       expect(
         storage.paths.rollingBackup(1).existsSync(),
         isFalse,
@@ -271,11 +247,7 @@ void main() {
       // 它问的是"盘上有没有一份"，而它想知道的是"这一次写出来没有" ——
       // 前者只有在"旧的那份恰好还在原位"时才会答错，而移位机制让它很难发生。
       // 判据改成比 mtime 之后，这个问题从根上不存在了。
-      expect(
-        error,
-        isNotNull,
-        reason: '上次成功过，不等于这一次也成功 —— 写不出来就必须报错',
-      );
+      expect(error, isNotNull, reason: '上次成功过，不等于这一次也成功 —— 写不出来就必须报错');
       expect(
         storage.paths.rollingBackup(1).existsSync(),
         isFalse,
@@ -306,12 +278,10 @@ void main() {
         isTrue,
         reason: '覆盖性操作必须无条件先留一份，不能被节流拦下（P1-5）',
       );
-      final titles = StoreFile
-          .parse(backup.readAsStringSync(), DecodeIssues())
-          .documentOf(DocName.projects)
-          .projectItems
-          .map((p) => p.title)
-          .toList();
+      final titles = StoreFile.parse(
+        backup.readAsStringSync(),
+        DecodeIssues(),
+      ).documentOf(DocName.projects).projectItems.map((p) => p.title).toList();
       expect(
         titles,
         contains('本机当前数据'),
@@ -334,7 +304,9 @@ void main() {
         _storeWithProject('后来误加的'),
         nowMillis: _day + AppStorage.rotateMinIntervalMillis,
       );
-      final report = storage.load(nowMillis: _day + 2 * AppStorage.rotateMinIntervalMillis);
+      final report = storage.load(
+        nowMillis: _day + 2 * AppStorage.rotateMinIntervalMillis,
+      );
       return (
         app: AppController(
           storage: storage,
@@ -350,7 +322,11 @@ void main() {
       final booted = bootWithBackup();
       final storage = booted.storage;
       final app = booted.app;
-      expect(storage.paths.rollingBackup(1).existsSync(), isTrue, reason: '先要有可恢复的备份');
+      expect(
+        storage.paths.rollingBackup(1).existsSync(),
+        isTrue,
+        reason: '先要有可恢复的备份',
+      );
 
       final error = app.restoreBackup(storage.paths.rollingBackup(1).path);
 
@@ -400,8 +376,11 @@ void main() {
       final storage = booted.storage;
       final app = booted.app;
 
-      expect(app.deleteBackup(storage.paths.storeFile.path), isNotNull,
-          reason: '只认自己列出来的备份，别处传来的路径一律拒绝');
+      expect(
+        app.deleteBackup(storage.paths.storeFile.path),
+        isNotNull,
+        reason: '只认自己列出来的备份，别处传来的路径一律拒绝',
+      );
       expect(storage.paths.storeFile.existsSync(), isTrue);
     });
   });
@@ -483,8 +462,11 @@ void main() {
       app.run(() => app.ws.createProject(title: 'v1'));
 
       final first = app.backups;
-      expect(identical(app.backups, first), isTrue,
-          reason: '同一修订号之间必须复用缓存 —— 否则每次重建都重解析十几份文件');
+      expect(
+        identical(app.backups, first),
+        isTrue,
+        reason: '同一修订号之间必须复用缓存 —— 否则每次重建都重解析十几份文件',
+      );
 
       // 造出一份新的备份（forceRotate 保证轮转）→ 修订号变了 → 缓存作废
       app.snapshotBackupNow();
@@ -514,7 +496,11 @@ void main() {
 
       final app = await AppController.bootstrap(dataDirectoryOverride: tempDir);
 
-      expect(app.startupWarnings, isNotEmpty, reason: '必须告诉用户"这不是你的数据没了，是版本不对"');
+      expect(
+        app.startupWarnings,
+        isNotEmpty,
+        reason: '必须告诉用户"这不是你的数据没了，是版本不对"',
+      );
       expect(
         app.startupWarnings.single,
         contains('更新版本'),
@@ -539,19 +525,15 @@ void main() {
       // 而 `run` 只认异常 → 它返回 `null`（=成功）、还 `notifyListeners()`，
       // 界面照报"改好了"，用户整个会话的编辑在退出后全部消失。
       // 也就是说：**这条用例当时绿着，却对"假装成功"毫无察觉。**
-      final error =
-          app.run(() => app.ws.createProject(title: '旧版新建的项目'));
+      final error = app.run(() => app.ws.createProject(title: '旧版新建的项目'));
       expect(
         error,
         isNotNull,
-        reason: '被新版锁住时**必须说"没保存"**，不能返回 null（那等于报成功）。'
+        reason:
+            '被新版锁住时**必须说"没保存"**，不能返回 null（那等于报成功）。'
             '这是全仓最后一处"假装成功"，也是这条断言存在的唯一理由',
       );
-      expect(
-        error,
-        contains('更新版本'),
-        reason: '文案要指向"升级 App"，而不是让用户去查存储空间',
-      );
+      expect(error, contains('更新版本'), reason: '文案要指向"升级 App"，而不是让用户去查存储空间');
       expect(
         AppPaths(tempDir).storeFile.readAsStringSync(),
         before,
@@ -575,14 +557,17 @@ void main() {
       // 先造一份"可以拿来恢复"的备份（正常数据，不是未来版本）
       final goodBackup = AppPaths(tempDir).rollingBackup(1);
       AppPaths(tempDir).ensureDirectories();
-      goodBackup.writeAsStringSync(_storeWithProject('一份正常备份').toCanonicalText());
+      goodBackup.writeAsStringSync(
+        _storeWithProject('一份正常备份').toCanonicalText(),
+      );
 
       final error = app.restoreBackup(goodBackup.path);
 
       expect(
         error,
         isNotNull,
-        reason: '**这是最危险的一条**：原来它会返回 null（=成功）并把内存换成'
+        reason:
+            '**这是最危险的一条**：原来它会返回 null（=成功）并把内存换成'
             '恢复的数据，而主文件一个字节都没动 —— 用户重启即全丢。'
             '报成功比报失败危险得多',
       );
@@ -631,7 +616,8 @@ void main() {
       expect(
         error,
         contains('更新版本'),
-        reason: '它原来掉进 `on FileSystemException` 分支，报的是'
+        reason:
+            '它原来掉进 `on FileSystemException` 分支，报的是'
             '"请检查存储空间或权限" —— 真实原因是被更新版本锁住。'
             '让用户去查存储空间是把他往错的方向支',
       );
@@ -651,11 +637,15 @@ void main() {
       final backupsBefore = storage.listBackups().length;
 
       // 另一台设备上的那一份（真实 id 与时间戳），合并后应当与本机并成一份
-      final otherDir = Directory.systemTemp.createTempSync('guideline_merge_source');
+      final otherDir = Directory.systemTemp.createTempSync(
+        'guideline_merge_source',
+      );
       addTearDown(() {
         if (otherDir.existsSync()) otherDir.deleteSync(recursive: true);
       });
-      final source = await AppController.bootstrap(dataDirectoryOverride: otherDir);
+      final source = await AppController.bootstrap(
+        dataDirectoryOverride: otherDir,
+      );
       source.ws.createProject(title: '对方项目');
 
       final outcome = mergeStoresWithReport(
@@ -713,15 +703,25 @@ void main() {
     test('留档 → 覆盖 → 退回：正文回到上一版，留档只用一次', () {
       final storage = AppStorage(AppPaths(tempDir));
       final app = controllerWith(storage);
-      final project = app.ws.createProject(title: '项目', implementation: '原来的正文');
+      final project = app.ws.createProject(
+        title: '项目',
+        implementation: '原来的正文',
+      );
 
-      app.saveImplementationSnapshot(project.id, app.currentImplementation(project.id));
+      app.saveImplementationSnapshot(
+        project.id,
+        app.currentImplementation(project.id),
+      );
       app.run(() => app.ws.replaceImplementation(project.id, 'AI 整理出来的正文'));
       expect(app.ws.findProject(project.id)!.implementation, 'AI 整理出来的正文');
 
       expect(app.revertImplementation(project.id), isNull);
       expect(app.ws.findProject(project.id)!.implementation, '原来的正文');
-      expect(app.implementationSnapshot(project.id), isNull, reason: '一份留档只值一次反悔');
+      expect(
+        app.implementationSnapshot(project.id),
+        isNull,
+        reason: '一份留档只值一次反悔',
+      );
       expect(app.revertImplementation(project.id), '没有可退回的上一版');
     });
   });
@@ -731,11 +731,13 @@ void main() {
       final app = await AppController.bootstrap(dataDirectoryOverride: tempDir);
       final navigator = GlobalKey<NavigatorState>();
 
-      await tester.pumpWidget(MaterialApp(
-        navigatorKey: navigator,
-        navigatorObservers: <NavigatorObserver>[app.editSessionObserver],
-        home: const Scaffold(body: Text('外壳')),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          navigatorObservers: <NavigatorObserver>[app.editSessionObserver],
+          home: const Scaffold(body: Text('外壳')),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // 冷启动：会话状态只在内存里，新建的 AppStorage 一定是"不在会话中"，
@@ -743,14 +745,18 @@ void main() {
       expect(app.storage.inEditSession, isFalse);
 
       navigator.currentState!.push<void>(
-        MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('编辑页'))),
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('编辑页')),
+        ),
       );
       await tester.pumpAndSettle();
       expect(app.storage.inEditSession, isTrue);
 
       // 详情页里再推开一层不算离开那段操作
       navigator.currentState!.push<void>(
-        MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('更深一层'))),
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('更深一层')),
+        ),
       );
       await tester.pumpAndSettle();
       expect(app.storage.inEditSession, isTrue);
@@ -804,28 +810,28 @@ class _FailingStorage extends AppStorage {
 
 /// 造一份"只有一个项目"的数据（标题用来分辨是哪一份备份）。
 StoreFile _storeWithProject(String title) => StoreFile(
-      documents: <DocName, Document>{
-        for (final name in DocName.values) name: Document.empty(name),
-        DocName.projects: Document(
-          name: DocName.projects,
-          items: <Project>[
-            Project(
-              id: 'p-$title',
-              title: title,
-              purpose: '',
-              implementation: '',
-              date: null,
-              status: NodeStatus.pending,
-              archived: false,
-              parentProjectId: null,
-              order: 1000,
-              completedAt: null,
-              createdAt: _day,
-              updatedAt: _day,
-              deleted: false,
-            ),
-          ],
+  documents: <DocName, Document>{
+    for (final name in DocName.values) name: Document.empty(name),
+    DocName.projects: Document(
+      name: DocName.projects,
+      items: <Project>[
+        Project(
+          id: 'p-$title',
+          title: title,
+          purpose: '',
+          implementation: '',
+          date: null,
+          status: NodeStatus.pending,
+          archived: false,
+          parentProjectId: null,
+          order: 1000,
+          completedAt: null,
+          createdAt: _day,
+          updatedAt: _day,
+          deleted: false,
         ),
-      },
-      savedAt: _day,
-    );
+      ],
+    ),
+  },
+  savedAt: _day,
+);

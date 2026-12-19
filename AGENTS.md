@@ -379,11 +379,11 @@ v2.4.1 ─┘        ← 修订版不单独发
 - **平台能力开关只放 `lib/platform`**：界面不直接写 `Platform.isWindows` 之类的判断。
   现有例子：`WindowChrome.supported` 只对 Windows 为真，
   `NotificationService.supported` 只对 Android 为真。
-- **不要拿窗口宽度当平台**：外壳只在 `lib/ui/app_shell.dart` 按
-  `width >= desktopMinWidth`（840）分流（`lib/ui/desktop/desktop_shell.dart` 的
-  `desktopMinWidth`）。宽屏 Android 也可能进桌面外壳，所以 `lib/ui/desktop/`
-  **不是 Windows 专属目录**；要让一个入口只在电脑端出现，必须用 `lib/platform`
-  的平台能力开关，不能只放进桌面外壳。
+- **按平台能力选 UI 根，不拿窗口宽度当平台**：`lib/main.dart` 从
+  `DevicePlatform.uiPlatform` 得到归属，Windows 进 `lib/ui/desktop`，Android 进
+  `lib/ui/mobile`；窄 Windows 仍走电脑端，宽屏 Android 仍走手机端。两端 UI 互不
+  import，主题、基础控件与当前确实共同使用的页面放 `lib/ui/shared`。要让一个入口
+  只在一端出现，必须用 `lib/platform` 的平台能力开关或放进该端专属目录。
 - **"不动另一端"的硬判据**：单端改动的提交里不得出现会改变另一端界面或行为的
   共享改动；做不到就说明它是两端共用，要么两端一起验，要么先只做该端专属部分并加开关。
 - **这条只管流程，不管代码**：要做"电脑端独有的能力"（快捷键、右键菜单、拖拽、托盘……）

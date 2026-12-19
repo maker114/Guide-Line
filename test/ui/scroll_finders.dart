@@ -19,7 +19,7 @@ final Finder verticalScrollable = find.byWidgetPredicate(
 
 /// 在日期面板的日历里点「今天」那一格。
 ///
-/// 日期面板（`lib/ui/common/due_sheet.dart`）用的是 `CalendarDatePicker`：
+/// 日期面板（`lib/ui/shared/widgets/due_sheet.dart`）用的是 `CalendarDatePicker`：
 /// **点哪一天就立刻落定**，没有第二个"确定"可点 —— 所以测试里不能再找 `OK`。
 ///
 /// 为什么按"今天"这个日号找：日历显示的是当前月，写死"点 15 号"那样的断言

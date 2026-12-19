@@ -15,7 +15,7 @@ import 'package:guideline/core/models/project.dart';
 import 'package:guideline/core/store/app_paths.dart';
 import 'package:guideline/core/store/export_codec.dart';
 import 'package:guideline/features/workspace.dart';
-import 'package:guideline/ui/events/task_fold.dart';
+import 'package:guideline/ui/shared/pages/events/task_fold.dart';
 
 const String _file = 'dist/guideline-演示数据.json';
 

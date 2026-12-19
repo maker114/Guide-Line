@@ -37,7 +37,7 @@ class Ids {
   /// 2026-10-01 实测到的分叉：三处"逾期"判定里，`isOverdue`（严格）与
   /// `overdueTasks()`（字符串比较）都说**不逾期**，而 `urgencyOf`（当年用
   /// `tryParse`）把 `2026-02-31` 算成 3 月 3 日、于是在 2 月 28 日判成**已逾期并标红**。
-  /// 现在 `urgencyOf` 也走这里（见 `lib/ui/common/urgency.dart`）。
+  /// 现在 `urgencyOf` 也走这里（见 `lib/ui/shared/widgets/urgency.dart`）。
   ///
   /// 实现上用"格式化回去必须一模一样"来卡：不合法日期、多一位少一位、
   /// 前后带空白，全都会被这一步挡下。

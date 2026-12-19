@@ -36,6 +36,9 @@ enum SyncAction {
   localEmpty,
 }
 
+/// 判定的某几种结局需要界面按端补一句说明；核心只报是哪一种。
+enum SyncPlanNotice { sameContentDifferentTimestamps }
+
 /// 一次同步判定的结果。
 class SyncPlan {
   const SyncPlan({
@@ -44,6 +47,8 @@ class SyncPlan {
     this.localSavedAt,
     this.remoteSavedAt,
     this.trustedOverwrite = false,
+    this.notice,
+    this.recordCount = 0,
   });
 
   final SyncAction action;
@@ -65,6 +70,12 @@ class SyncPlan {
   /// "这一趟不用问"。判据只看提交码，**不看时间戳** —— 换台设备改过云端时，
   /// 时间戳可能还不如本地新，只有提交码能回答"是不是同一次上传"（ADR-089）。
   final bool trustedOverwrite;
+
+  /// 非空时，[message] 只作不含设备称呼的通用说明；界面按此生成对应端的句子。
+  final SyncPlanNotice? notice;
+
+  /// 本机活记录数（目前只在 [SyncPlanNotice.sameContentDifferentTimestamps] 用）。
+  final int recordCount;
 
   /// 推送之前需不需要用户额外确认一次。
   ///
@@ -172,15 +183,15 @@ class SyncRecord {
   }
 
   String toCanonicalText() => Canonical.documentText(<String, dynamic>{
-        'syncedAt': syncedAt,
-        'remoteSha': remoteSha,
-        'recordCount': recordCount,
-        // 未知就不写出去：与"空值不写出"的契约口径一致。
-        if (commitSha.isNotEmpty) 'commitSha': commitSha,
-        if (localSha.isNotEmpty) 'localSha': localSha,
-        if (localCommitSha.isNotEmpty) 'localCommitSha': localCommitSha,
-        if (offlineWarnedOn.isNotEmpty) 'offlineWarnedOn': offlineWarnedOn,
-      });
+    'syncedAt': syncedAt,
+    'remoteSha': remoteSha,
+    'recordCount': recordCount,
+    // 未知就不写出去：与"空值不写出"的契约口径一致。
+    if (commitSha.isNotEmpty) 'commitSha': commitSha,
+    if (localSha.isNotEmpty) 'localSha': localSha,
+    if (localCommitSha.isNotEmpty) 'localCommitSha': localCommitSha,
+    if (offlineWarnedOn.isNotEmpty) 'offlineWarnedOn': offlineWarnedOn,
+  });
 
   SyncRecord copyWith({
     int? syncedAt,
@@ -190,16 +201,15 @@ class SyncRecord {
     String? localSha,
     String? localCommitSha,
     String? offlineWarnedOn,
-  }) =>
-      SyncRecord(
-        syncedAt: syncedAt ?? this.syncedAt,
-        remoteSha: remoteSha ?? this.remoteSha,
-        recordCount: recordCount ?? this.recordCount,
-        commitSha: commitSha ?? this.commitSha,
-        localSha: localSha ?? this.localSha,
-        localCommitSha: localCommitSha ?? this.localCommitSha,
-        offlineWarnedOn: offlineWarnedOn ?? this.offlineWarnedOn,
-      );
+  }) => SyncRecord(
+    syncedAt: syncedAt ?? this.syncedAt,
+    remoteSha: remoteSha ?? this.remoteSha,
+    recordCount: recordCount ?? this.recordCount,
+    commitSha: commitSha ?? this.commitSha,
+    localSha: localSha ?? this.localSha,
+    localCommitSha: localCommitSha ?? this.localCommitSha,
+    offlineWarnedOn: offlineWarnedOn ?? this.offlineWarnedOn,
+  );
 }
 
 /// 远程那一份备份（**已经解出来**的形态）。
@@ -269,11 +279,7 @@ class RemoteBackup {
 /// 内容码（[RemoteBackup.sha]）答"内容一不一样"，而"两台手机上内容碰巧
 /// 一样"并不说明它们来自同一次上传 —— 只有提交码能说明。
 class RemoteCommit {
-  const RemoteCommit({
-    required this.sha,
-    this.message = '',
-    this.committedAt,
-  });
+  const RemoteCommit({required this.sha, this.message = '', this.committedAt});
 
   /// 提交码（GitHub 给的是完整 40 位）；读不到时是**空串**，当"未知"。
   final String sha;
@@ -334,9 +340,9 @@ abstract interface class GitHubBackupNetworkError {
 /// 这里只问"你有没有说自己 network: true"。没实现这个接口的东西（自己写的配置
 /// 错误、GitHub 的 4xx/5xx，以及随手传进来的消息串）一律算失败。
 bool looksOffline(Object? error) => switch (error) {
-      final GitHubBackupNetworkError failure => failure.isNetworkFailure,
-      _ => false,
-    };
+  final GitHubBackupNetworkError failure => failure.isNetworkFailure,
+  _ => false,
+};
 
 /// 目标仓库本身（不是里面的文件）：只用来回答"这个仓库到底在不在、我看不看得见"。
 ///
@@ -391,9 +397,9 @@ int liveRecordCount(StoreFile store) {
 
 /// 把一份数据文件里的活记录按集合拆开（界面用来写"项目 3 · 灵感 5 · …"）。
 Map<DocName, int> liveCountsOf(StoreFile store) => <DocName, int>{
-      for (final name in DocName.values)
-        name: store.documentOf(name).items.where((item) => !item.deleted).length,
-    };
+  for (final name in DocName.values)
+    name: store.documentOf(name).items.where((item) => !item.deleted).length,
+};
 
 /// 把一份数据文件里的**已归档**记录按集合拆开。
 ///
@@ -403,29 +409,29 @@ Map<DocName, int> liveCountsOf(StoreFile store) => <DocName, int>{
 /// ⚠️ 只有 [EntityNode] 才有 `archived`（灵感是 [Entity]，没有归档这一态），
 /// 所以这里按类型判断，不是所有集合都一定有归档数。
 Map<DocName, int> archivedCountsOf(StoreFile store) => <DocName, int>{
-      for (final name in DocName.values)
-        name: store
-            .documentOf(name)
-            .items
-            .whereType<EntityNode>()
-            .where((node) => !node.deleted && node.archived)
-            .length,
-    };
+  for (final name in DocName.values)
+    name: store
+        .documentOf(name)
+        .items
+        .whereType<EntityNode>()
+        .where((node) => !node.deleted && node.archived)
+        .length,
+};
 
 /// 四个集合在界面上的中文名（"项目 / 灵感 / 事件 / 任务"）。
 ///
 /// 与 `StoreDiff` 里那份分类名同一套词；分开两处是因为那一份是 `private`
 /// （它只服务差异面板的行文案），而这一份要给"计数行"用。
 String docKindLabel(DocName name) => switch (name) {
-      DocName.projects => '项目',
-      DocName.inspirations => '灵感',
-      DocName.events => '事件',
-      DocName.tasks => '任务',
-    };
+  DocName.projects => '项目',
+  DocName.inspirations => '灵感',
+  DocName.events => '事件',
+  DocName.tasks => '任务',
+};
 
 /// 界面上"读不到数"时显示的占位（用户口径：没有读数就显示 `-------`）。
 ///
-/// 为什么不用"未知"两个字：[点阵屏那一带](../../ui/more/github_backup_page.dart)
+/// 为什么不用"未知"两个字：[点阵屏那一带](../../ui/shared/pages/more/github_backup_page.dart)
 /// 有条口径 —— **一块暗着的屏比一行假字诚实**；这里同理，
 /// 一串短横既占了位（版面不跳），又不会被误读成一个真数。
 const String unknownCountPlaceholder = '-------';
@@ -452,7 +458,8 @@ String recordCountLine({
   // 收口放在函数里 ⇒ 谁传原值都不会印出长串，调用方不必记得这件事。
   final commit = shortCommit.isEmpty ? '' : shortSha(shortCommit);
   final parts = <String>[
-    for (final name in DocName.values) '${docKindLabel(name)} ${live[name] ?? 0}',
+    for (final name in DocName.values)
+      '${docKindLabel(name)} ${live[name] ?? 0}',
     '已归档 ${archived.values.fold(0, (sum, n) => sum + n)}',
     '提交码 ${commit.isEmpty ? unknownCountPlaceholder : commit}',
   ];
@@ -471,7 +478,6 @@ SyncPlan analyzeSync({
   required RemoteBackup? remote,
   required SyncRecord? lastSync,
   String remoteCommitSha = '',
-  String localDeviceLabel = '这台手机',
 }) {
   final localCount = liveRecordCount(local);
   final remoteSavedAt = remote?.savedAt;
@@ -481,7 +487,8 @@ SyncPlan analyzeSync({
   if (localCount == 0) {
     return SyncPlan(
       action: SyncAction.localEmpty,
-      message: '本机当前没有记录，远程备份中有 $remoteCount 条。\n'
+      message:
+          '本机当前没有记录，远程备份中有 $remoteCount 条。\n'
           '推送会用本机的空数据覆盖远程备份，请确认是否继续。',
       localSavedAt: localSavedAt,
       remoteSavedAt: remoteSavedAt,
@@ -491,7 +498,8 @@ SyncPlan analyzeSync({
   if (remote == null || !remote.readable) {
     return SyncPlan(
       action: SyncAction.push,
-      message: '远程尚未有这份备份。\n'
+      message:
+          '远程尚未有这份备份。\n'
           '推送会写入当前 $localCount 条记录，并新建一次提交。',
       localSavedAt: localSavedAt,
     );
@@ -501,7 +509,8 @@ SyncPlan analyzeSync({
   if (!remote.usable) {
     return SyncPlan(
       action: SyncAction.push,
-      message: '远程备份读不出可用记录，0 条不算可用备份。\n'
+      message:
+          '远程备份读不出可用记录，0 条不算可用备份。\n'
           '推送会用当前 $localCount 条记录覆盖它，并从这次起留下可回退的历史。',
       localSavedAt: localSavedAt,
       remoteSavedAt: remoteSavedAt,
@@ -520,7 +529,10 @@ SyncPlan analyzeSync({
     if (!contentDiff.hasChanges) {
       return SyncPlan(
         action: SyncAction.noChange,
-        message: '$localDeviceLabel上的内容和云端是同一份，'
+        notice: SyncPlanNotice.sameContentDifferentTimestamps,
+        recordCount: localCount,
+        message:
+            '本机上的内容和云端是同一份，'
             '只是时间戳对不上（两边最后都改于 ${formatStamp(localSavedAt)} / '
             '${formatStamp(remoteSavedAt)}）。\n'
             '共 $localCount 条记录，不需要推送也不需要拉取。',
@@ -533,7 +545,8 @@ SyncPlan analyzeSync({
   if (localSavedAt == remoteSavedAt) {
     return SyncPlan(
       action: SyncAction.noChange,
-      message: '两边最后都改于 ${formatStamp(localSavedAt)}，是同一份。\n'
+      message:
+          '两边最后都改于 ${formatStamp(localSavedAt)}，是同一份。\n'
           '共 $localCount 条记录，不需要推送也不需要拉取。',
       localSavedAt: localSavedAt,
       remoteSavedAt: remoteSavedAt,
@@ -555,7 +568,8 @@ SyncPlan analyzeSync({
     return SyncPlan(
       action: SyncAction.push,
       trustedOverwrite: true,
-      message: '云端仍是上次同步过的那一次提交 ${shortSha(remoteCommitSha)}，'
+      message:
+          '云端仍是上次同步过的那一次提交 ${shortSha(remoteCommitSha)}，'
           '这期间没有第三方改动，本地可以直接覆盖云端。\n'
           '本地 $localCount 条，云端 $remoteCount 条。',
       localSavedAt: localSavedAt,
@@ -572,7 +586,8 @@ SyncPlan analyzeSync({
   if (localChanged && !remoteChanged) {
     return SyncPlan(
       action: SyncAction.push,
-      message: '本地比远程新：本地 ${formatStamp(localSavedAt)}，共 $localCount 条；'
+      message:
+          '本地比远程新：本地 ${formatStamp(localSavedAt)}，共 $localCount 条；'
           '远程 ${formatStamp(remoteSavedAt)}，共 $remoteCount 条。',
       localSavedAt: localSavedAt,
       remoteSavedAt: remoteSavedAt,
@@ -582,7 +597,8 @@ SyncPlan analyzeSync({
   if (!localChanged && remoteChanged) {
     return SyncPlan(
       action: SyncAction.pull,
-      message: '远程比本地新：远程 ${formatStamp(remoteSavedAt)}，共 $remoteCount 条；'
+      message:
+          '远程比本地新：远程 ${formatStamp(remoteSavedAt)}，共 $remoteCount 条；'
           '本地 ${formatStamp(localSavedAt)}，共 $localCount 条。',
       localSavedAt: localSavedAt,
       remoteSavedAt: remoteSavedAt,
@@ -595,7 +611,8 @@ SyncPlan analyzeSync({
   if (!localChanged && !remoteChanged) {
     return SyncPlan(
       action: SyncAction.noChange,
-      message: '两边都仍是上次同步时的状态，本地 ${formatStamp(localSavedAt)}，'
+      message:
+          '两边都仍是上次同步时的状态，本地 ${formatStamp(localSavedAt)}，'
           '远程 ${formatStamp(remoteSavedAt)}，期间双方都没有改动。\n'
           '共 $localCount 条记录，不需要推送也不需要拉取。',
       localSavedAt: localSavedAt,
@@ -606,7 +623,8 @@ SyncPlan analyzeSync({
   // 两边都动过：给两个数字，让用户在知道各自条数的前提下自己选。
   return SyncPlan(
     action: SyncAction.bothChanged,
-    message: '两边都改过：本地 ${formatStamp(localSavedAt)}，共 $localCount 条；'
+    message:
+        '两边都改过：本地 ${formatStamp(localSavedAt)}，共 $localCount 条；'
         '远程 ${formatStamp(remoteSavedAt)}，共 $remoteCount 条。'
         '按时间看${_newerSide(localSavedAt, remoteSavedAt)}更新，但保留哪一边需要自行判断，'
         '这一步不会自动合并。',
